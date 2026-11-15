@@ -1,6 +1,6 @@
 # Decisions
 
-A short log of engineering decisions, newest at the bottom. Pending decisions are listed under "Open questions" in `docs/PLAN.md`.
+A short log of engineering decisions, newest at the bottom.
 
 ## 2026-11-15
 
@@ -23,3 +23,9 @@ A short log of engineering decisions, newest at the bottom. Pending decisions ar
 **Public verification runs in the browser.** The server only supplies data. The verifier never relies on the server's verdict.
 
 **Vitest for TypeScript tests, plus shared JSON test vectors that also run under Deno.** Vitest is fast and built for Vite. The shared vectors catch cases where runtimes encode the same data differently.
+
+**Devices sign the chain position (`prev_hash` and `seq`), and offline scanning is out of scope.** Chosen by the owner. Because the device signs where its entry sits, the server can't reorder or insert entries without device keys. The cost: a device must fetch the chain head before each scan, and `submit-scan` returns 409 if another scan landed first, so the device fetches the new head and signs again.
+
+**The public verifier never sees operator identity.** Chosen by the owner. `ledger_entries` stores `operator_id` for admins and audits, but the public view and `verify-item` leave it out. The public sees the checkpoint/device name, checkpoint-level location, timestamps, hashes, and signatures. `operator_id` stays outside the signed scan message and the entry hash, so the public can still recompute every hash. The trade-off is that the chain doesn't protect which operator was recorded. That goes on the known-limits list for `docs/SECURITY.md` in Phase 7.
+
+**Operators are bound to devices.** Chosen by the owner. A `device_assignments` table links operators to devices. `submit-scan` rejects a scan unless the logged-in operator is assigned to the signing device and that device is active.

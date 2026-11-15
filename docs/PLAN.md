@@ -21,7 +21,7 @@ Every phase ends with passing tests and a conventional commit.
 ### 1. Schema
 - Scaffold: npm-workspaces monorepo, TypeScript, Vitest, ESLint/Prettier, `.env.example`, Supabase CLI project.
 - Migrations: `profiles` (role), `devices` (public key, status, checkpoint location, revoked_at), `device_assignments`, `items` (head_seq, head_hash), `ledger_entries` (unique `(item_id, seq)`), `anomalies`, `scan_rejections`.
-- RLS: public read of verification data through a `public_ledger` view. Operator and admin reads are scoped by role. Clients get no writes on ledger tables.
+- RLS: public read of verification data through a `public_ledger` view that leaves out operator identity. Operator and admin reads are scoped by role. Clients get no writes on ledger tables.
 - Triggers: block UPDATE and DELETE on `ledger_entries`. Under a row lock, enforce `seq = head_seq + 1` and `prev_hash = head_hash`.
 - Done when: migrations apply cleanly to local Supabase and RLS tests pass for anon, operator, and admin.
 
@@ -66,19 +66,13 @@ Every phase ends with passing tests and a conventional commit.
 - This phase needs your Supabase and Vercel accounts, so I'll ask before starting it.
 - Optional: regularly publish a digest of all chain heads somewhere outside the database. This makes a full chain rewrite or a truncated tail detectable even by someone with direct database access.
 
-## Open questions (need your call before Phase 1)
+## Settled design choices
 
-Each of these changes the data model or security design. Unless you say otherwise, I'll use the **bold** default.
+These shape the data model and security design. Rationale is in `docs/DECISIONS.md`.
 
-1. **Who fixes an entry's position in the chain?**
-   - **Default: the device signs `prev_hash` and `seq`.** This is the strongest option: the server can't reorder or insert entries without device keys. The cost is that devices must be online and fetch the chain head before each scan, so offline scanning isn't possible.
-   - Alternative: the server assigns the position. Devices can queue scans offline, but only the hash chain protects an entry's position, not a device signature.
-2. **What does the public verifier see?**
-   - **Default: checkpoint/device name, checkpoint-level location, timestamps, hashes, and signatures, with operator identity hidden.**
-   - Alternative: also show operator names, or hide locations.
-3. **Are operators bound to specific devices?**
-   - **Default: yes. An operator can only submit scans from devices an admin has assigned to them.**
-   - Alternative: any operator can use any active device.
+1. **The device fixes an entry's position.** It signs `prev_hash` and `seq`, so the server can't reorder or insert entries without device keys. Devices must be online and fetch the chain head before each scan. Offline scanning is out of scope.
+2. **The public verifier sees** checkpoint/device name, checkpoint-level location, timestamps, hashes, and signatures. Operator identity is stored but never exposed publicly.
+3. **Operators are bound to devices.** An operator can only submit scans from devices an admin has assigned to them.
 
 ## Prerequisites
 
