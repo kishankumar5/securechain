@@ -1,0 +1,80 @@
+-- Shared fixtures for the ledger and RLS tests. Each test file includes this
+-- with \ir inside its own transaction, so everything here is rolled back.
+-- Not a test file itself (pg_prove only picks up *.test.sql).
+
+create temp table fx (name text primary key, id uuid not null);
+insert into fx values
+  ('admin',       '10000000-0000-4000-8000-000000000001'),
+  ('op',          '10000000-0000-4000-8000-000000000002'),
+  ('op2',         '10000000-0000-4000-8000-000000000003'),
+  ('dev1',        '20000000-0000-4000-8000-000000000001'),
+  ('dev2',        '20000000-0000-4000-8000-000000000002'),
+  ('dev3',        '20000000-0000-4000-8000-000000000003'),
+  ('dev_op2',     '20000000-0000-4000-8000-000000000004'),
+  ('dev_revoked', '20000000-0000-4000-8000-000000000005'),
+  ('item1',       '30000000-0000-4000-8000-000000000001'),
+  ('item2',       '30000000-0000-4000-8000-000000000002');
+grant select on fx to anon, authenticated, service_role;
+
+-- Look up a fixture id by name.
+create function pg_temp.fx(p_name text) returns uuid
+language sql stable as $$ select id from fx where name = p_name $$;
+
+-- Users: profiles are created by the signup trigger (default operator).
+insert into auth.users (instance_id, id, aud, role, email)
+select '00000000-0000-0000-0000-000000000000', id, 'authenticated', 'authenticated',
+       name || '@fixtures.test'
+from fx where name in ('admin', 'op', 'op2');
+update public.profiles set role = 'admin' where id = pg_temp.fx('admin');
+
+-- Devices: public keys are just distinct 32-byte values; Postgres never checks signatures.
+insert into public.devices (id, name, location, sequence_order, public_key)
+select id, 'Fixture ' || name, 'Fixture location ' || name,
+       row_number() over (order by name), sha256(convert_to('fixture-key-' || name, 'UTF8'))
+from fx where name like 'dev%';
+
+insert into public.device_assignments (device_id, operator_id)
+select pg_temp.fx(d), pg_temp.fx('op')
+from unnest(array['dev1', 'dev2', 'dev3', 'dev_revoked']) as d
+union all
+select pg_temp.fx('dev_op2'), pg_temp.fx('op2');
+
+update public.devices set status = 'revoked' where id = pg_temp.fx('dev_revoked');
+
+insert into public.items (id, tag_id, description)
+select id, 'FIXTURE-' || upper(name), 'Fixture ' || name from fx where name like 'item%';
+
+-- Current head of an item as hex.
+create function pg_temp.head(p_item text) returns text
+language sql stable as $$
+  select encode(current_head_hash, 'hex') from public.items where id = pg_temp.fx(p_item)
+$$;
+
+-- entry_hash of an item's entry at a given seq, as hex.
+create function pg_temp.entry_hex(p_item text, p_seq integer) returns text
+language sql stable as $$
+  select encode(entry_hash, 'hex') from public.ledger_entries
+  where item_id = pg_temp.fx(p_item) and seq = p_seq
+$$;
+
+-- append_ledger_entry with fixture names; the signature is one byte repeated 64 times.
+create function pg_temp.append(
+  p_item text, p_device text, p_operator text, p_seq integer, p_prev_hash text, p_sig_byte text,
+  p_payload jsonb default '{"scanned_at":"2026-11-16T10:00:00.000Z"}'
+) returns public.ledger_entries
+language sql as $$
+  select public.append_ledger_entry(
+    pg_temp.fx(p_item), pg_temp.fx(p_device), pg_temp.fx(p_operator),
+    p_seq, p_prev_hash, p_payload, repeat(p_sig_byte, 64)
+  )
+$$;
+
+-- Act as a signed-in user for the rest of the transaction (undo with RESET ROLE).
+create function pg_temp.login(p_name text) returns void
+language plpgsql as $$
+begin
+  perform set_config('role', 'authenticated', true);
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', pg_temp.fx(p_name), 'role', 'authenticated')::text, true);
+end;
+$$;

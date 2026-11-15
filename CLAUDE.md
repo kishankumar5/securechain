@@ -18,19 +18,22 @@ Tamper-evident supply chain verification. Physical items move through checkpoint
 apps/web/              React + Vite frontend (public verifier, operator, admin)
 packages/core/         Shared pure-TS library: canonical encoding, hashing, Ed25519,
                        chain building/verification, anomaly rules
-supabase/migrations/   SQL migrations (schema, RLS, triggers)
+supabase/migrations/   SQL migrations (schema, integrity triggers, append function, RLS)
+supabase/tests/        pgTAP tests (database/*.test.sql; shared fixtures in fixtures.psql)
+supabase/seed.sql      Local-only seed data
 supabase/functions/    Edge Functions (Deno)
-tools/simulator/       Checkpoint device simulator CLI (Node)
-docs/                  PLAN.md, DECISIONS.md
+tools/simulator/       Checkpoint device simulator CLI (Node); keystore in .keys/ (gitignored)
+docs/                  PLAN.md, DECISIONS.md, FORMATS.md (byte formats + test vectors)
 ```
 
 ## Security invariants
 
 - Device private keys never leave the device. They are never stored in the database, never sent to the server, and never committed. Only public keys get registered.
-- Ledger rows are written only by the `submit-scan` Edge Function. RLS gives clients no INSERT, UPDATE, or DELETE on ledger tables, and triggers make ledger rows append-only.
+- Ledger rows are written only through `public.append_ledger_entry`, which only `service_role` may execute. The `submit-scan` Edge Function calls it after verifying the signature. No role, including `service_role`, has direct INSERT/UPDATE/DELETE on ledger tables, and triggers make them append-only.
 - Use audited libraries for crypto primitives (`@noble/curves`, `@noble/hashes`). Never hand-roll crypto.
-- Everything that is signed or hashed goes through the single canonical encoder in `packages/core`. Never sign or hash ad-hoc `JSON.stringify` output.
-- Every signature and hash input starts with a versioned domain-separation tag (e.g. `securechain/v1/scan`).
+- Everything that is signed or hashed goes through the canonical encoder in `packages/core`, or its Postgres mirror (`private.canonical_json` and the hash functions). Both must match `docs/FORMATS.md` and its test vectors. Never sign or hash ad-hoc `JSON.stringify` output. Never change a format in place; bump the version tag instead.
+- Every signature and hash input starts with a versioned domain-separation tag (e.g. `securechain/v1/scan`) followed by `0x00`.
+- API roles get no default privileges in `public`. Every new table must enable RLS and explicitly grant only what each role needs, and every new function must explicitly grant execute.
 - The public verifier re-checks hashes and signatures in the browser. It never trusts a server-provided "valid" flag.
 - Service-role / secret keys stay server-side only. Never expose them through `VITE_*` variables.
 
@@ -52,4 +55,18 @@ docs/                  PLAN.md, DECISIONS.md
 
 ## Commands
 
-To be filled in as tooling lands in Phase 1.
+Docker Desktop must be running. The Supabase CLI is a dev dependency; use `npx supabase …`.
+
+```bash
+npm install            # install tooling
+npm run db:start       # start the local Supabase stack (applies migrations + seed on first run)
+npm run db:reset       # rebuild the local DB from migrations + seed.sql
+npm run db:stop        # stop the local stack
+npm test               # pgTAP database tests, then Vitest unit tests
+npm run test:db        # pgTAP only (supabase test db)
+npm run lint           # ESLint
+npm run format         # Prettier
+npx supabase status    # local URLs and keys (copy into .env.local)
+```
+
+New migration: `npx supabase migration new <name>`, then `npm run db:reset && npm test`.
