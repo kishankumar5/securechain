@@ -3,6 +3,7 @@
 
 import { EncodingError } from './bytes.ts';
 import type { JsonObject } from './canonical.ts';
+import type { RouteDevice } from './anomalies.ts';
 import type { ChainDevice, ChainEntry, ChainItem } from './chain.ts';
 
 /** PostgREST returns bytea as "\x" followed by lowercase hex. */
@@ -78,4 +79,15 @@ export function chainEntryFromRow(row: LedgerEntryRow): ChainEntry {
     entry_hash: byteaToHex(row.entry_hash),
     created_at_ms: timestampToMs(row.created_at),
   };
+}
+
+export interface RouteDeviceRow {
+  id: string;
+  sequence_order: number;
+  lat_e6: number | null;
+  lon_e6: number | null;
+}
+
+export function routeDeviceFromRow(row: RouteDeviceRow): RouteDevice {
+  return { id: row.id, sequence_order: row.sequence_order, lat_e6: row.lat_e6, lon_e6: row.lon_e6 };
 }

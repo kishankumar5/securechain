@@ -6,12 +6,10 @@ import {
   ScanPayloadError,
   checkScanTimestamp,
   createScanPayload,
-  evaluateScan,
   randomNonce,
   validateScanPayload,
   type ScanPayload,
 } from '../src/index.ts';
-import { makeChain } from './helpers.ts';
 
 describe('checkScanTimestamp', () => {
   const now = Date.parse('2026-11-16T10:00:00.000Z');
@@ -42,13 +40,6 @@ describe('checkScanTimestamp', () => {
     expect(checkScanTimestamp(at(2_000), now, { maxFutureMs: 1_000, maxAgeMs: 1_000 }).ok).toBe(
       false,
     );
-  });
-});
-
-describe('evaluateScan', () => {
-  it('has no rules until Phase 4', () => {
-    const { item, devices, entries } = makeChain(1);
-    expect(evaluateScan({ item, entry: entries[0]!, device: devices[0]! })).toEqual([]);
   });
 });
 

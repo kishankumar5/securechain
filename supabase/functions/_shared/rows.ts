@@ -10,7 +10,7 @@ export const DEVICE_COLUMNS =
 export const ENTRY_COLUMNS =
   'id, item_id, seq, device_id, payload, signature, prev_hash, entry_hash, created_at';
 export const ANOMALY_COLUMNS =
-  'id, item_id, ledger_entry_id, rule, severity, details, status, created_at, resolved_by, resolved_at, resolution_note';
+  'id, item_id, ledger_entry_id, rule, severity, details, status, occurrences, created_at, last_seen_at, resolved_by, resolved_at, resolution_note';
 
 export interface ItemRow {
   id: string;
@@ -56,7 +56,9 @@ export interface AnomalyRow {
   severity: string;
   details: JsonObject;
   status: 'open' | 'resolved';
+  occurrences: number;
   created_at: string;
+  last_seen_at: string;
   resolved_by: string | null;
   resolved_at: string | null;
   resolution_note: string | null;
@@ -93,7 +95,9 @@ export function publicAnomalyJson(row: AnomalyRow) {
     severity: row.severity,
     details: row.details,
     status: row.status,
+    occurrences: row.occurrences,
     created_at: row.created_at,
+    last_seen_at: row.last_seen_at,
   };
 }
 

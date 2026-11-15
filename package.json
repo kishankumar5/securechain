@@ -15,7 +15,7 @@
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "db:lint": "supabase db lint --level warning",
-    "functions:reload": "docker restart supabase_edge_runtime_securechain",
+    "functions:reload": "supabase stop && npm run db:start",
     "test": "npm run test:db && npm run test:ts && npm run test:deno && npm run test:functions",
     "test:db": "supabase test db",
     "test:ts": "vitest run",

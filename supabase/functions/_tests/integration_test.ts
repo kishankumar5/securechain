@@ -13,111 +13,19 @@ import {
   randomNonce,
   signScan,
   type DeviceKeyPair,
-  type ScanSubmission,
 } from '../../../packages/core/src/index.ts';
 
-// ---------------------------------------------------------------------------
-// Local stack plumbing
-// ---------------------------------------------------------------------------
-
-async function localSupabase() {
-  const out = await new Deno.Command('npx', {
-    args: ['supabase', 'status', '-o', 'env'],
-    stderr: 'null',
-  }).output();
-  if (!out.success)
-    throw new Error('Local Supabase is not running. Start it with `npm run db:start`.');
-  const env = new Map<string, string>();
-  for (const line of new TextDecoder().decode(out.stdout).split('\n')) {
-    const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
-    if (match) env.set(match[1]!, match[2]!);
-  }
-  return {
-    url: env.get('API_URL')!,
-    publishable: env.get('PUBLISHABLE_KEY')!,
-    secret: env.get('SECRET_KEY')!,
-  };
-}
-
-const local = await localSupabase();
-const SEED_ADMIN = {
-  id: 'a0000000-0000-4000-8000-000000000001',
-  email: 'admin@example.com',
-  password: 'local-dev-admin',
-};
-const SEED_OPERATOR = {
-  id: 'a0000000-0000-4000-8000-000000000002',
-  email: 'operator@example.com',
-  password: 'local-dev-operator',
-};
-
-async function signIn(email: string, password: string): Promise<string> {
-  const res = await fetch(`${local.url}/auth/v1/token?grant_type=password`, {
-    method: 'POST',
-    headers: { apikey: local.publishable, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  const body = await res.json();
-  assert.equal(res.status, 200, `sign-in failed for ${email}: ${JSON.stringify(body)}`);
-  return body.access_token;
-}
-
-// deno-lint-ignore no-explicit-any
-type Json = any;
-interface Call {
-  status: number;
-  body: Json;
-  ms: number;
-}
-
-async function call(
-  fn: string,
-  options: { method?: string; token?: string; body?: unknown; query?: string } = {},
-): Promise<Call> {
-  const started = performance.now();
-  const res = await fetch(`${local.url}/functions/v1/${fn}${options.query ?? ''}`, {
-    method: options.method ?? (options.body === undefined ? 'GET' : 'POST'),
-    headers: {
-      apikey: local.publishable,
-      'Content-Type': 'application/json',
-      ...(options.token && { Authorization: `Bearer ${options.token}` }),
-    },
-    ...(options.body !== undefined && { body: JSON.stringify(options.body) }),
-  });
-  const body = await res.json();
-  return { status: res.status, body, ms: performance.now() - started };
-}
-
-/** PostgREST with a user token or the secret key, for setup the functions don't cover. */
-async function rest(path: string, token: string, init: { method?: string; body?: unknown } = {}) {
-  const res = await fetch(`${local.url}/rest/v1${path}`, {
-    method: init.method ?? 'GET',
-    headers: {
-      apikey: token === local.secret ? local.secret : local.publishable,
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      Prefer: 'return=representation',
-    },
-    ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
-  });
-  return { status: res.status, body: await res.json() };
-}
-
-function expectError(result: Call, status: number, code: string): void {
-  assert.equal(
-    result.status,
-    status,
-    `expected ${status} ${code}, got ${result.status} ${JSON.stringify(result.body)}`,
-  );
-  assert.equal(result.body.error?.code, code, JSON.stringify(result.body));
-  assert.equal(typeof result.body.error?.message, 'string');
-}
-
-/** The body a device sends: a signed scan without item_id (the server finds it by tag). */
-function scanBody(scan: ScanSubmission): Record<string, unknown> {
-  const { item_id: _ignored, ...body } = scan;
-  return body;
-}
+import {
+  call,
+  expectError,
+  type Json,
+  local,
+  rest,
+  scanBody,
+  SEED_ADMIN,
+  SEED_OPERATOR,
+  signIn,
+} from './local.ts';
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -488,10 +396,12 @@ Deno.test('Edge Functions against local Supabase', async (t) => {
       assert.equal(inserted.status, 201, JSON.stringify(inserted.body));
       const anomalyId = inserted.body[0].id;
 
+      // Item A also has the signature_mismatch logged by the bad-signature step.
       const shown = await call('verify', { query: `?tag_id=${items.A.tag_id}` });
-      assert.equal(shown.body.open_anomalies.length, 1);
-      assert.equal(shown.body.open_anomalies[0].rule, 'integration_test');
-      assert.ok(!('resolved_by' in shown.body.open_anomalies[0]));
+      const manual = shown.body.open_anomalies.find((a: Json) => a.rule === 'integration_test');
+      assert.ok(manual, JSON.stringify(shown.body.open_anomalies));
+      assert.ok(!('resolved_by' in manual));
+      assert.equal(shown.body.item.status, 'flagged');
 
       expectError(await call('anomalies', { token: operator }), 403, 'admin_required');
       const listed = await call('anomalies', { token: admin, query: `?item_id=${items.A.id}` });
@@ -530,9 +440,10 @@ Deno.test('Edge Functions against local Supabase', async (t) => {
         'invalid_request',
       );
       expectError(await call('anomalies/whatever', { token: admin }), 404, 'route_not_found');
+      const after = (await call('verify', { query: `?tag_id=${items.A.tag_id}` })).body;
       assert.deepEqual(
-        (await call('verify', { query: `?tag_id=${items.A.tag_id}` })).body.open_anomalies,
-        [],
+        after.open_anomalies.map((a: Json) => a.rule),
+        ['signature_mismatch'],
       );
     },
   );

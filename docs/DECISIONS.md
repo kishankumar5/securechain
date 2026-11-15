@@ -145,3 +145,39 @@ Alternatives not chosen:
 **Local edge runtime quirks.** Hot reload didn't pick up edits here: use `npm run functions:reload` after changing function code. A brand-new function also needs `npm run db:stop && npm run db:start`, since the function list is fixed at startup.
 
 **Measured performance.** A local scan round trip (auth, five lookups, signature check, append) took about 10 ms median and 40 ms max across 16 scans. That's well inside the 2 s target, which the integration test asserts.
+
+## 2026-11-16 (Phase 4)
+
+**Rules are small pure functions in `packages/core/src/rules.ts`, as the owner asked.** Each one has the shape `(context, config) => finding | null`. `evaluateScan` runs the `SCAN_RULES` list, and the scan function builds the context: the chain up to and including the new entry, the previous entry and its device, and any configured transit time. Adding a rule means writing the function, adding it to `SCAN_RULES`, and giving it tests.
+
+**Only the owner's five rules are built.** These are impossible travel, skipped checkpoint, out of order, broken chain, and signature mismatch. The earlier plan's clock-skew and dwell rules and the scheduled re-verification sweep were left out because the Phase 4 spec didn't ask for them. They're noted in `docs/PLAN.md`.
+
+**Impossible travel uses server receive times (`created_at`), which devices can't fake.** The minimum transit time for a checkpoint pair is resolved in this order:
+
+1. `checkpoint_transit_times` (admin-managed, directional, falling back to the reverse pair). A configured value overrides the default, even when it's lower.
+2. The great-circle distance at 900 km/h, roughly an air-freight jet. Checkpoints under 1 km apart count as the same site, with no minimum.
+3. No minimum, when either checkpoint lacks coordinates.
+
+Comparing consecutive scans by the same device is skipped, since that's already covered by the 60 s duplicate window.
+
+**Skipped checkpoint treats an item's first scan as coming from position 0.** A route must therefore start at checkpoint 1. Staying at the same position (another scanner at the same checkpoint) is not out of order.
+
+**Broken chain re-verifies the chain up to and including the new entry.** Stopping at the new entry means a scan landing at the same moment can't look like a moved head. A broken chain stays broken, so each item has one open `broken_chain` anomaly, and every later scan raises its `occurrences`.
+
+**Signature mismatches are logged before the `422`, as the owner asked.**
+
+- The item is already known at that point, from its tag.
+- There's one open anomaly per item and device, with an `occurrences` count, so a misbehaving device can't flood the review queue.
+- If logging fails, the scan is still rejected.
+
+**Anomaly storage gained `dedupe_key`, `occurrences`, and `last_seen_at`.** A partial unique index allows only one open anomaly per (item, rule, dedupe key). `record_anomalies()` (service role only) upserts against that index. After an anomaly is resolved, a repeat opens a fresh one instead of reopening it.
+
+**`items.status` follows open anomalies through triggers.**
+
+- Any insert into `anomalies`, by any path, flags the item.
+- Resolving its last open anomaly returns it to `ok`. The owner's spec didn't say how items get un-flagged; resolving is an explicit admin action, so it's the natural place to clear the flag.
+- Flagged items keep accepting scans: every scan is recorded.
+
+**Rule evaluation can't fail a scan after it's recorded.** If evaluation errors, the entry is already in the ledger, so the response is still `201`, with `anomaly_check: "failed"` and a server-side log, rather than an error that would invite a retry.
+
+**`npm run functions:reload` now restarts the whole stack (data is kept).** The edge runtime only sees module files that existed when the stack started, so adding `rules.ts` crashed every function until a full restart. Restarting just the container isn't enough.

@@ -53,17 +53,19 @@ Every phase ends with passing tests and a conventional commit.
   - a 20-step integration suite against the local stack: happy path, bad signature, revoked device, duplicate scan, unknown tag, plus every other error path;
   - a scan round-trip check, measured locally at about 10 ms median and 40 ms max against the 2 s target.
 
-### 4. Anomaly engine
+### 4. Anomaly engine ✅
 
-- Rules are pure functions in `packages/core`, filled into the `evaluateScan` hook the `scan` function already calls:
-  - impossible travel (device coordinates);
-  - timestamp regression or clock skew (`payload.timestamp` vs `created_at`);
-  - out-of-route order (`devices.sequence_order`);
-  - excessive dwell time.
-- Findings go to `anomalies` and set `items.status = 'flagged'`. `verify` shows open anomalies publicly, so `details` must never contain operator identity.
-- Consider also recording rejected forgeries (`invalid_signature`) as anomalies.
-- A scheduled sweep (pg_cron calling a function) re-verifies every chain and flags integrity failures and dwell.
-- Done when: every rule has positive and negative tests, and anomalies reach the admin review queue with a severity.
+- The owner's five rules are pure functions in `packages/core/src/rules.ts`, run on every scan by the `scan` function:
+  - impossible travel (configurable per-pair minimum transit, defaulting to distance at 900 km/h);
+  - skipped checkpoint;
+  - out of order;
+  - broken chain (`verifyChain`);
+  - signature-mismatch attempts (logged even though the scan is rejected).
+- `checkpoint_transit_times` (admin-managed) holds the per-pair minimums.
+- `record_anomalies()` records findings, and repeats (signature attempts, a broken chain) bump an `occurrences` count instead of adding rows.
+- A trigger flags the item on any new anomaly and clears the flag when its last open anomaly is resolved. Flagged items still accept scans.
+- Tests: unit tests for every rule both ways; pgTAP for storage, dedupe, flagging, and RLS; one integration test per rule through the `scan` function.
+- Not built, because the owner's Phase 4 spec didn't include them: clock-skew and dwell-time rules, and a scheduled whole-ledger re-verification sweep. They can be added as rules or a cron job later.
 
 ### 5. Frontend (`apps/web`)
 
@@ -74,6 +76,7 @@ Every phase ends with passing tests and a conventional commit.
 
 ### 6. Device simulator (`tools/simulator`)
 
+- The seed checkpoints have real coordinates, so a demo journey run in real time would correctly trip `impossible_travel`. The normal-journey scenario should configure demo transit times in `checkpoint_transit_times`.
 - CLI with `keygen`, `scan`, and scripted scenarios: a normal multi-checkpoint journey plus attacks (forged signature, replay, impossible travel, revoked device, two devices racing for the same head).
 - Done when: the scenario suite produces the expected accepted, rejected, and flagged outcomes.
 

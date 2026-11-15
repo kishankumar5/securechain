@@ -72,14 +72,30 @@ export {
   chainEntryFromRow,
   chainItemFromRow,
   hexToBytea,
+  routeDeviceFromRow,
   timestampToMs,
   type DeviceRow,
+  type RouteDeviceRow,
   type ItemRow,
   type LedgerEntryRow,
 } from './rows.ts';
 export {
+  DEFAULT_RULE_CONFIG,
   evaluateScan,
   type AnomalyFinding,
+  type AnomalyRuleConfig,
   type AnomalySeverity,
+  type RouteDevice,
   type ScanEvaluationContext,
+  type ScanRule,
 } from './anomalies.ts';
+export {
+  SCAN_RULES,
+  brokenChain,
+  defaultMinTransitSeconds,
+  distanceMeters,
+  impossibleTravel,
+  outOfOrder,
+  signatureMismatchFinding,
+  skippedCheckpoint,
+} from './rules.ts';

@@ -67,7 +67,7 @@ The item is found from `payload.tag_id`. An optional `item_id` may be sent, but 
 
 | Result                                                   | Status | Body                                                                                                |
 | -------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------- |
-| Appended                                                 | 201    | `{ entry, anomalies }`                                                                              |
+| Appended                                                 | 201    | `{ entry, item_status, anomalies, anomaly_check }` (see below)                                      |
 | Same signed scan already recorded                        | 200    | `{ entry, duplicate: true, reason: "already_recorded" }` (the original)                             |
 | Same device scanned this item < 60 s ago                 | 200    | `{ entry, duplicate: true, reason: "scanned_within_window" }` (the original)                        |
 | Head moved since signing                                 | 409    | `stale_head`, `details: { current_seq, current_head_hash }`. Re-sign against that head and resubmit |
@@ -78,12 +78,47 @@ Checks run in this order:
 1. operator role
 2. device known and active
 3. tag known
-4. Ed25519 signature
+4. Ed25519 signature. On a mismatch the attempt is logged as a `signature_mismatch` anomaly (and the item is flagged) before the `422 invalid_signature`.
 5. exact replay
 6. nonce reuse
 7. clock window
 8. `append_ledger_entry`: operator assigned to the device, head, 60 s window
-9. anomaly evaluation
+9. anomaly rules (below)
+
+On success:
+
+- `item_status` is `"flagged"` if the item has, or just got, an open anomaly; otherwise `"ok"`.
+- `anomalies` lists the anomalies this scan raised, or repeated (with a raised `occurrences`).
+- `anomaly_check` is `"failed"` only if evaluating the rules errored. The entry is still recorded, and the failure is logged on the server.
+
+A flagged item keeps accepting scans; every scan is recorded.
+
+### Anomaly rules
+
+Each rule is a small pure function in `packages/core/src/rules.ts`. Any finding is stored in `anomalies` and flags the item. An item returns to `ok` when an admin resolves its last open anomaly.
+
+| Rule                 | Severity | Fires when                                                                                                                    |
+| -------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `impossible_travel`  | high     | the time since the previous scan (server times) is below the minimum transit time between the two checkpoints                 |
+| `skipped_checkpoint` | medium   | `sequence_order` jumps forward by more than one. A first scan counts as coming from position 0                                |
+| `out_of_order`       | high     | `sequence_order` goes backwards                                                                                               |
+| `broken_chain`       | critical | the item's chain, up to and including this entry, fails `verifyChain`. One open anomaly per item; repeats raise `occurrences` |
+| `signature_mismatch` | high     | a scan is rejected for a bad signature. One open anomaly per item and device; repeats raise `occurrences`                     |
+
+The minimum transit time for a checkpoint pair is decided in this order:
+
+1. The admin-configured value in `checkpoint_transit_times` (exact direction first, then the reverse pair). It may be lower than the default, including 0.
+2. Otherwise, the great-circle distance between the two checkpoints' coordinates at 900 km/h, with 0 for checkpoints under 1 km apart.
+3. Otherwise (no coordinates), no minimum.
+
+Admins manage transit times through the Data API, under RLS:
+
+```
+POST /rest/v1/checkpoint_transit_times
+{ "from_device_id": "<uuid>", "to_device_id": "<uuid>", "min_transit_seconds": 43200 }
+```
+
+Anomaly `details` contain device ids, sequence orders, and timings, never operator identity.
 
 ## `GET /verify?tag_id=TAG-0001`
 
@@ -95,7 +130,7 @@ Public. Returns everything needed to verify an item independently:
   "entries": [{ "id", "item_id", "seq", "device_id", "payload", "signature", "prev_hash", "entry_hash", "created_at" }],
   "devices": [{ "id", "name", "location", "lat_e6", "lon_e6", "sequence_order", "public_key", "status", "revoked_at", "created_at" }],
   "integrity": { "ok": true, "first_broken_index": null, "issues": [], "verified_at": "…", "note": "…" },
-  "open_anomalies": [{ "id", "item_id", "ledger_entry_id", "rule", "severity", "details", "status", "created_at" }]
+  "open_anomalies": [{ "id", "item_id", "ledger_entry_id", "rule", "severity", "details", "status", "occurrences", "created_at", "last_seen_at" }]
 }
 ```
 
