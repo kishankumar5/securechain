@@ -57,15 +57,28 @@ language sql stable as $$
   where item_id = pg_temp.fx(p_item) and seq = p_seq
 $$;
 
+-- A valid scan payload for an item/device pair, with a fresh random nonce.
+-- Override fields with ||, drop them with -.
+create function pg_temp.payload(p_item text, p_device text) returns jsonb
+language sql volatile as $$
+  select jsonb_build_object(
+    'tag_id', (select tag_id from public.items where id = pg_temp.fx(p_item)),
+    'device_id', pg_temp.fx(p_device)::text,
+    'timestamp', '2026-11-16T10:00:00.000Z',
+    'nonce', md5(random()::text || clock_timestamp()::text)
+  )
+$$;
+
 -- append_ledger_entry with fixture names; the signature is one byte repeated 64 times.
+-- p_payload defaults to pg_temp.payload(p_item, p_device).
 create function pg_temp.append(
   p_item text, p_device text, p_operator text, p_seq integer, p_prev_hash text, p_sig_byte text,
-  p_payload jsonb default '{"scanned_at":"2026-11-16T10:00:00.000Z"}'
+  p_payload jsonb default null
 ) returns public.ledger_entries
 language sql as $$
   select public.append_ledger_entry(
     pg_temp.fx(p_item), pg_temp.fx(p_device), pg_temp.fx(p_operator),
-    p_seq, p_prev_hash, p_payload, repeat(p_sig_byte, 64)
+    p_seq, p_prev_hash, coalesce(p_payload, pg_temp.payload(p_item, p_device)), repeat(p_sig_byte, 64)
   )
 $$;
 

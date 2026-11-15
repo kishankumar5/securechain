@@ -1,0 +1,75 @@
+// @securechain/core: shared by the web app, Edge Functions (Deno), and the
+// device simulator. Byte formats are specified in docs/FORMATS.md.
+
+export {
+  EncodingError,
+  UUID_RE,
+  bytesToHex,
+  concatBytes,
+  equalBytes,
+  hexToBytes,
+  int64BE,
+  isHex,
+  randomBytes,
+  utf8,
+  uuidToBytes,
+} from './bytes.ts';
+export {
+  CanonicalJsonError,
+  KEY_RE,
+  canonicalize,
+  type JsonObject,
+  type JsonPrimitive,
+  type JsonValue,
+} from './canonical.ts';
+export {
+  DOMAIN_TAGS,
+  computeEntryHash,
+  domainPrefix,
+  genesisHash,
+  sha256Bytes,
+  sha256Hex,
+} from './hash.ts';
+export {
+  NONCE_RE,
+  ScanPayloadError,
+  TAG_ID_RE,
+  TIMESTAMP_RE,
+  createScanPayload,
+  randomNonce,
+  validateScanPayload,
+  type ScanPayload,
+} from './payload.ts';
+export {
+  buildSignedMessage,
+  createSignedScan,
+  generateKeyPair,
+  isValidPublicKey,
+  publicKeyFromSecretKey,
+  scanSigningBytes,
+  signScan,
+  verifyScan,
+  type DeviceKeyPair,
+  type ScanSubmission,
+  type SignedMessageFields,
+} from './signing.ts';
+export {
+  verifyChain,
+  type ChainDevice,
+  type ChainEntry,
+  type ChainIssue,
+  type ChainIssueCode,
+  type ChainItem,
+  type ChainVerification,
+} from './chain.ts';
+export {
+  byteaToHex,
+  chainDeviceFromRow,
+  chainEntryFromRow,
+  chainItemFromRow,
+  hexToBytea,
+  timestampToMs,
+  type DeviceRow,
+  type ItemRow,
+  type LedgerEntryRow,
+} from './rows.ts';

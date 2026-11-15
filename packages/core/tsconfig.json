@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // ES2024 for String.prototype.isWellFormed; DOM for TextEncoder and Web Crypto,
+    // which Node, Deno, and browsers all provide.
+    "lib": ["ES2024", "DOM"],
+    "types": ["node"],
+    // Shipped as TypeScript source (no build step): Vite, Deno, and Node 24
+    // type stripping all load it directly.
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": ["src", "test", "scripts"],
+  "exclude": ["test/deno"]
+}

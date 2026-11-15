@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 \ir fixtures.psql
-select plan(45);
+select plan(49);
 
 -- ---------------------------------------------------------------------------
 -- Happy path: a chain of three scans along the route
@@ -66,6 +66,12 @@ select throws_ok($$
 
 select throws_ok($$ select pg_temp.append('item1', 'dev1', 'op', 3, pg_temp.head('item1'), '03') $$,
   'SCDUP', null, 'the same device scanning the same item within 60 s is rejected');
+select lives_ok($$ select pg_temp.append('item2', 'dev1', 'op', 1, pg_temp.head('item2'), '21',
+                    pg_temp.payload('item2', 'dev1') || '{"nonce":"0123456789abcdef0123456789abcdef"}') $$,
+  'a scan with a given nonce appends');
+select throws_ok($$ select pg_temp.append('item2', 'dev2', 'op', 2, pg_temp.head('item2'), '22',
+                     pg_temp.payload('item2', 'dev2') || '{"nonce":"0123456789abcdef0123456789abcdef"}') $$,
+  'SCDUP', null, 'reusing a nonce is rejected');
 
 -- ---------------------------------------------------------------------------
 -- Authorization
@@ -78,10 +84,13 @@ select throws_ok($$ select pg_temp.append('item1', 'dev_revoked', 'op', 3, pg_te
 select throws_ok($$ select pg_temp.append('item1', 'dev3', 'admin', 3, pg_temp.head('item1'), '03') $$,
   'SC403', null, 'an admin cannot submit scans');
 select throws_ok($$ select public.append_ledger_entry(gen_random_uuid(), pg_temp.fx('dev3'), pg_temp.fx('op'),
-                     1, repeat('00', 32), '{"scanned_at":"2026-11-16T10:00:00.000Z"}', repeat('03', 64)) $$,
+                     1, repeat('00', 32), pg_temp.payload('item1', 'dev3'), repeat('03', 64)) $$,
   'SC404', null, 'an unknown item is rejected');
-select throws_ok($$ select public.append_ledger_entry(pg_temp.fx('item1'), gen_random_uuid(), pg_temp.fx('op'),
-                     3, pg_temp.head('item1'), '{"scanned_at":"2026-11-16T10:00:00.000Z"}', repeat('03', 64)) $$,
+select throws_ok($$ select public.append_ledger_entry(pg_temp.fx('item1'), d.id, pg_temp.fx('op'),
+                     3, pg_temp.head('item1'),
+                     pg_temp.payload('item1', 'dev3') || jsonb_build_object('device_id', d.id::text),
+                     repeat('03', 64))
+                   from (select gen_random_uuid() as id) d $$,
   'SC404', null, 'an unknown device is rejected');
 
 -- ---------------------------------------------------------------------------
@@ -95,23 +104,29 @@ select throws_ok($$ select pg_temp.append('item1', 'dev3', 'op', 3, pg_temp.head
 select throws_ok($$ select pg_temp.append('item1', 'dev3', 'op', 0, pg_temp.head('item1'), '03') $$,
   'SC400', null, 'seq 0 is rejected');
 select throws_ok($$ select pg_temp.append('item1', 'dev3', 'op', 3, pg_temp.head('item1'), '03',
-                     '{"note":"no timestamp"}') $$,
-  'SC400', null, 'a payload without scanned_at is rejected');
+                     pg_temp.payload('item1', 'dev3') - 'nonce') $$,
+  'SC400', null, 'a payload missing a field is rejected');
 select throws_ok($$ select pg_temp.append('item1', 'dev3', 'op', 3, pg_temp.head('item1'), '03',
-                     '{"scanned_at":"2026-02-30T00:00:00.000Z"}') $$,
-  'SC400', null, 'an impossible scanned_at date is rejected');
+                     pg_temp.payload('item1', 'dev3') || '{"note":"extra"}') $$,
+  'SC400', null, 'a payload with an extra field is rejected');
 select throws_ok($$ select pg_temp.append('item1', 'dev3', 'op', 3, pg_temp.head('item1'), '03',
-                     '{"scanned_at":"2026-11-16T10:00:00Z"}') $$,
-  'SC400', null, 'scanned_at without milliseconds is rejected');
+                     pg_temp.payload('item1', 'dev3') || '{"tag_id":"FIXTURE-ITEM2"}') $$,
+  'SC400', null, 'a payload naming another item''s tag is rejected');
 select throws_ok($$ select pg_temp.append('item1', 'dev3', 'op', 3, pg_temp.head('item1'), '03',
-                     '{"scanned_at":"2026-11-16T10:00:00.000Z","temp_c":21.5}') $$,
-  'SC400', null, 'a float in the payload is rejected');
+                     pg_temp.payload('item1', 'dev3') || jsonb_build_object('device_id', pg_temp.fx('dev1')::text)) $$,
+  'SC400', null, 'a payload naming a different device is rejected');
 select throws_ok($$ select pg_temp.append('item1', 'dev3', 'op', 3, pg_temp.head('item1'), '03',
-                     '{"scanned_at":"2026-11-16T10:00:00.000Z","Temp":1}') $$,
-  'SC400', null, 'a non-snake_case payload key is rejected');
+                     pg_temp.payload('item1', 'dev3') || '{"timestamp":"2026-02-30T00:00:00.000Z"}') $$,
+  'SC400', null, 'an impossible timestamp is rejected');
 select throws_ok($$ select pg_temp.append('item1', 'dev3', 'op', 3, pg_temp.head('item1'), '03',
-                     jsonb_build_object('scanned_at', '2026-11-16T10:00:00.000Z', 'note', repeat('x', 5000))) $$,
-  'SC400', null, 'an oversized payload is rejected');
+                     pg_temp.payload('item1', 'dev3') || '{"timestamp":"2026-11-16T10:00:00Z"}') $$,
+  'SC400', null, 'a timestamp without milliseconds is rejected');
+select throws_ok($$ select pg_temp.append('item1', 'dev3', 'op', 3, pg_temp.head('item1'), '03',
+                     pg_temp.payload('item1', 'dev3') || '{"timestamp":1794830400000}') $$,
+  'SC400', null, 'a numeric timestamp is rejected');
+select throws_ok($$ select pg_temp.append('item1', 'dev3', 'op', 3, pg_temp.head('item1'), '03',
+                     pg_temp.payload('item1', 'dev3') || '{"nonce":"ABCDEF0123456789ABCDEF0123456789"}') $$,
+  'SC400', null, 'an uppercase nonce is rejected');
 
 -- ---------------------------------------------------------------------------
 -- Rejections never move the head; the chain stays gapless
@@ -148,9 +163,8 @@ select throws_ok($$ update public.items set tag_id = 'SWAPPED' where id = pg_tem
 select lives_ok($$ update public.items set description = 'Renamed' where id = pg_temp.fx('item2') $$,
   'description can change');
 select ok((select genesis_hash = private.genesis_hash(id, tag_id)
-                  and current_head_hash = genesis_hash and current_seq = 0
            from public.items where id = pg_temp.fx('item2')),
-  'insert computes genesis_hash and starts the head there');
+  'insert computes genesis_hash from id and tag_id');
 
 select throws_ok($$ update public.devices set public_key = decode(repeat('00', 32), 'hex')
                     where id = pg_temp.fx('dev1') $$,

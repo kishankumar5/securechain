@@ -26,24 +26,30 @@ Every phase ends with passing tests and a conventional commit.
 - Append-only triggers (UPDATE, DELETE, TRUNCATE), immutability guards, a 60-second duplicate-scan exclusion constraint, and `unique (item_id, seq)` plus `unique (item_id, prev_hash)` so a fork is impossible even if the function is bypassed.
 - RLS: public read of `items`, `ledger_entries`, `devices`. Admin-only writes. Ledger writes only through `append_ledger_entry` (service role).
 - Seed: 1 admin, 1 operator, 4 checkpoints in route order, 2 items.
-- Tests: 130 pgTAP assertions (`npm run test:db`) covering vectors, ledger rules, privileges, per-role RLS, and the seed.
+- Tests: pgTAP assertions (`npm run test:db`) covering vectors, ledger rules, privileges, per-role RLS, and the seed.
 
-### 2. Crypto library (`packages/core`)
+### 2. Crypto library (`packages/core`) ✅
 
-- RFC 8785 canonical JSON (same subset as Postgres), domain-separated SHA-256 and Ed25519 helpers, genesis hash, signed-message builder, `verifyChain()`.
-- Shared JSON test vectors (starting with the ones in `docs/FORMATS.md`) that run in Node, Deno, and the browser, and match the Postgres output.
-- Done when: unit tests plus property tests (fast-check) show that any single-field change, reorder, insertion, or deletion inside a chain is detected.
+- `canonicalize`, `sha256Hex`, `genesisHash`, `buildSignedMessage`, `computeEntryHash`, `generateKeyPair` / `signScan` / `verifyScan` (`@noble/curves`, strict RFC 8032), `createSignedScan`, `validateScanPayload`, `verifyChain` (returns `firstBrokenIndex` plus coded issues), and PostgREST row adapters.
+- Scan payload is exactly `{ tag_id, device_id, timestamp, nonce }`. Migration `…0500` makes Postgres enforce the same shape and adds a unique nonce index.
+- Shipped as TypeScript source with no build step. The same code runs in Vite, Deno (Edge Functions), and Node 24.
+- Tests:
+  - shared vectors from a `node:crypto`-only generator, checked in Node, headless Chrome, Deno, and Postgres;
+  - unit tests, plus fast-check properties for honest chains, any single-field change, swaps, deletions, and insertions;
+  - an OpenSSL cross-check;
+  - an integration test that appends library-signed scans through the real RPC and verifies them from anonymous reads.
 
 ### 3. Edge Functions
 
-- `submit-scan`: authenticate the operator from the JWT, verify the Ed25519 signature over the signed message, call `append_ledger_entry` as the service role, run synchronous anomaly rules. Map `SC4xx`/`SCDUP` to HTTP status codes; a stale head returns 409 so the device re-fetches the head and signs again.
+- `submit-scan`: authenticate the operator from the JWT, check the body with `validateScanPayload`, **verify the Ed25519 signature with `verifyScan`** (Postgres can't, and the integration test shows it will store a wrongly signed scan), call `append_ledger_entry` as the service role, run synchronous anomaly rules. Map `SC4xx`/`SCDUP` to HTTP status codes; a stale head returns 409 so the device re-fetches the head and signs again.
+- Import `@securechain/core` from Deno with an import map for `@noble/*`. Confirm the Supabase bundler accepts code outside `supabase/functions`; if it doesn't, use a synced `_shared/` copy plus a CI check.
 - No chain-head, admin, or verify functions are needed. Devices read the head from the public `items` row, admins write through RLS, and verifiers read the public tables.
 - Possibly `admin-invite-user`, if admins should create operator accounts from the UI.
 - Done when: integration tests against local Supabase cover the happy path and every rejection path.
 
 ### 4. Anomaly engine
 
-- Rules are pure functions in `packages/core`: impossible travel (device coordinates), timestamp regression or clock skew (`payload.scanned_at` vs `created_at`), out-of-route order (`devices.sequence_order`), excessive dwell time.
+- Rules are pure functions in `packages/core`: impossible travel (device coordinates), timestamp regression or clock skew (`payload.timestamp` vs `created_at`), out-of-route order (`devices.sequence_order`), excessive dwell time.
 - Findings go to `anomalies` and set `items.status = 'flagged'`.
 - Synchronous rules run inside `submit-scan`. A scheduled sweep (pg_cron calling a function) re-verifies every chain and flags integrity failures and dwell.
 - Done when: every rule has positive and negative tests, and anomalies reach the admin review queue with a severity.

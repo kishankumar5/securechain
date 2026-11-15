@@ -65,3 +65,44 @@ A short log of engineering decisions, newest at the bottom.
 **Seed data is local-only.** It uses `example.com` users with dev passwords documented in `seed.sql`. The four checkpoint keypairs were created using Node's crypto module, with private keys kept in the gitignored `tools/simulator/.keys/` and only public keys in the seed.
 
 **Database tests use pgTAP via `supabase test db`.** Fixtures shared by several test files live in `supabase/tests/database/fixtures.psql` and are included with `\ir`. Each test file runs in a transaction that is rolled back.
+
+## 2026-11-16 (Phase 2)
+
+**Ed25519 and SHA-256 come from `@noble/curves` and `@noble/hashes` (2.4.0, pinned exactly).** These were the owner's suggested options:
+
+- They are audited, have no dependencies, and are pure TypeScript/JavaScript, so the same code runs in Deno (Edge Functions), browsers (the public verifier), and Node (simulator).
+- They are cross-checked against OpenSSL (`node:crypto`) on 100 random keys and against the RFC 8032 test key.
+- `@noble/curves` was chosen over `@noble/ed25519` because it ships alongside `@noble/hashes` (one SHA-256 for hashing and signing) and exposes the point API used for small-order key checks.
+
+Alternatives not chosen:
+
+- **WebCrypto Ed25519:** async-only, availability still varies by runtime, and no control over strictness.
+- **tweetnacl:** unmaintained.
+- **libsodium.js:** a large WASM bundle.
+
+**Signatures are verified in strict RFC 8032 / FIPS 186-5 mode (`zip215: false`).** This rejects non-canonical encodings, malleated `S ≥ L` signatures, and small-order public keys. A small-order key would let anyone forge a scan; the test suite proves the trivial identity-key forgery is refused. `isValidPublicKey` applies the same key rules so the admin UI can refuse such keys at registration.
+
+**The owner's Phase 2 API maps onto the Phase 1 formats, confirmed with the owner:**
+
+- `canonicalize` and `sha256Hex` are as specified.
+- `GENESIS_HASH` becomes `genesisHash(itemId, tagId)`, keeping the per-item genesis.
+- `computeEntryHash(signedMessage, signature, createdAtMs)` keeps the device-signed chain position and the server receive time.
+- Keygen/sign/verify are `generateKeyPair` / `signScan` / `verifyScan`. They are scan-specific and always apply the domain tag, so there is no general-purpose `sign` to misuse.
+- `verifyChain(entries, { item, devices })` returns `firstBrokenIndex` plus coded issues. It needs the item (genesis and head) and the devices (public keys).
+
+**The scan payload is exactly `{ tag_id, device_id, timestamp, nonce }`, per the owner's spec.** Migration `…0500` makes Postgres enforce the same shape: `tag_id` must be the item's tag, `device_id` must be the signing device, and a `timestamp` with ms in UTC replaces Phase 1's placeholder `scanned_at`. The nonce is 128 random bits behind a global unique index, so a reused nonce gets `SCDUP` even when position checks would otherwise pass.
+
+**`verifyChain` sorts by `seq` and links through the stored hashes.**
+
+- Delivery order doesn't matter.
+- One tampered entry is reported once rather than cascading down the chain.
+- The item-head check catches a truncated tail as long as the `items` row is intact.
+- Someone with full database access could still rewrite a whole chain and its head together. The optional external head anchoring in Phase 8 closes that gap.
+
+**The library ships as TypeScript source with no build step.** Vite, Deno, and Node 24 (type stripping) all load `.ts` directly. `erasableSyntaxOnly` keeps it compatible with type stripping. Public values (hashes, signatures, public keys) are lowercase hex strings; secret keys are `Uint8Array`.
+
+**Test vectors come from a committed generator that uses only `node:crypto` and its own minimal JCS.** The library is checked against them in Node, headless Chrome, and Deno, and Postgres is checked against the same values. Browser tests run in Vitest browser mode through Playwright with the installed Chrome (`channel: 'chrome'`), so no separate browser download is needed.
+
+**An integration test runs the library against the real database.** It appends library-signed scans through `append_ledger_entry` and verifies the chain from anonymous reads. It also shows that Postgres stores a wrongly signed scan, because Postgres can't check Ed25519. That makes signature verification in `submit-scan` a hard requirement for Phase 3. Each run leaves its own test items in the local database; `npm run db:reset` clears them.
+
+**npm sometimes drops the `rolldown` macOS binding from the lockfile** (npm/cli#4828), which stops Vitest from starting. Regenerating `package-lock.json` and `node_modules` fixes it. This happened twice, both times after adding dependencies.

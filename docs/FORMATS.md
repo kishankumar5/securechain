@@ -37,12 +37,24 @@ signed_message = JCS({ "v": 1, "item_id", "seq", "prev_hash", "device_id", "payl
 signature      = Ed25519.sign( device_private_key, "securechain/v1/scan" || 0x00 || utf8(signed_message) )
 ```
 
-Rules for `payload`:
+The payload is exactly these four string fields, with no others:
 
-- It's a JSON object in the canonical subset.
-- It requires `scanned_at`, the device clock as a UTC timestamp with milliseconds.
-- Other fields are optional and defined by later phases (e.g. `note`, `lat_e6`, `lon_e6`).
-- The whole `signed_message` must be at most 4096 bytes.
+| Field       | Rule                                                                             |
+| ----------- | -------------------------------------------------------------------------------- |
+| `tag_id`    | equals the item's `tag_id`                                                       |
+| `device_id` | equals the entry's `device_id` (the signing device)                              |
+| `timestamp` | device clock, UTC with milliseconds (`2026-11-16T10:00:00.000Z`), a real instant |
+| `nonce`     | 16 random bytes as 32 lowercase hex characters; never reused (unique index)      |
+
+`validateScanPayload` in `packages/core` and `append_ledger_entry` in Postgres enforce the same rules. The whole `signed_message` must be at most 4096 bytes.
+
+Signatures are verified in RFC 8032 / FIPS 186-5 strict mode (noble's `zip215: false`). That rejects:
+
+- non-canonical point encodings;
+- `S ≥ L` (malleated signatures);
+- small-order public keys, which would otherwise let anyone forge a signature.
+
+`isValidPublicKey` applies the same key checks before a device is registered.
 
 ## Entry hash
 
@@ -61,9 +73,12 @@ entry_hash = SHA-256(
 
 ## Verifying an item
 
+`verifyChain` in `packages/core` does all of this and reports the first broken index:
+
 1. Recompute `genesis_hash` from `item_id` and `tag_id`.
 2. For each entry, in `seq` order starting at 1 with no gaps:
    - `prev_hash` equals the previous entry's `entry_hash` (or `genesis_hash` for seq 1);
+   - the payload has the shape above and names this item's tag and this entry's device;
    - rebuild `signed_message` from the stored columns and verify `signature` with the device's registered public key;
    - recompute `entry_hash` and compare;
    - check the device was not revoked before `created_at`.
@@ -71,7 +86,7 @@ entry_hash = SHA-256(
 
 ## Test vectors
 
-Computed independently with Node's built-in crypto. Postgres checks them in `supabase/tests/database/02_canonical_and_hashes.test.sql`, and `packages/core` must check the same values.
+Computed independently by `packages/core/scripts/generate-vectors.mjs`, using only Node's built-in crypto (OpenSSL) and its own minimal JCS. The full set, which also includes the RFC 8032 Ed25519 test key, a real scan signature and a complete two-entry chain, is in `packages/core/test/vectors.json`. Those vectors are checked in Node, Chrome and Deno. Postgres checks the values below in `supabase/tests/database/02_canonical_and_hashes.test.sql`.
 
 | Input      | Value                                                                                                                                                                                                                               |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -99,6 +114,6 @@ Computed independently with Node's built-in crypto. Postgres checks them in `sup
 | `SC404`  | unknown item or device                                                                                |
 | `SC405`  | attempt to modify append-only or immutable data                                                       |
 | `SC409`  | stale chain head (`seq` or `prev_hash` doesn't match). The device re-fetches the head and signs again |
-| `SCDUP`  | same item scanned by the same device within 60 seconds                                                |
+| `SCDUP`  | same item scanned by the same device within 60 seconds, or a reused nonce or signature                |
 
 PostgREST returns these as HTTP 400 with the code in the body. `submit-scan` maps them to proper status codes.
