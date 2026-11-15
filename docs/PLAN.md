@@ -39,19 +39,30 @@ Every phase ends with passing tests and a conventional commit.
   - an OpenSSL cross-check;
   - an integration test that appends library-signed scans through the real RPC and verifies them from anonymous reads.
 
-### 3. Edge Functions
+### 3. Edge Functions ✅
 
-- `submit-scan`: authenticate the operator from the JWT, check the body with `validateScanPayload`, **verify the Ed25519 signature with `verifyScan`** (Postgres can't, and the integration test shows it will store a wrongly signed scan), call `append_ledger_entry` as the service role, run synchronous anomaly rules. Map `SC4xx`/`SCDUP` to HTTP status codes; a stale head returns 409 so the device re-fetches the head and signs again.
-- Import `@securechain/core` from Deno with an import map for `@noble/*`. Confirm the Supabase bundler accepts code outside `supabase/functions`; if it doesn't, use a synced `_shared/` copy plus a CI check.
-- No chain-head, admin, or verify functions are needed. Devices read the head from the public `items` row, admins write through RLS, and verifiers read the public tables.
-- Possibly `admin-invite-user`, if admins should create operator accounts from the UI.
-- Done when: integration tests against local Supabase cover the happy path and every rejection path.
+- Five functions, per the owner's spec (reference in `docs/API.md`):
+  - `scan`: operator only. Checks the device is known and active, verifies the Ed25519 signature, returns the original entry for duplicates, checks the clock window, calls `append_ledger_entry`, then runs the anomaly hook.
+  - `verify`: public. Returns the item, its ledger, devices, a recomputed integrity result, and open anomalies.
+  - `register-device` / `register-item`: admin only. They write as the caller, so RLS still enforces access.
+  - `anomalies`: admin only. Lists and resolves anomalies.
+- One JSON error shape with stable `code`s. Auth is checked inside each function (`verify_jwt = false`).
+- Functions import `packages/core` directly, and one import map pins `@noble/*` and `supabase-js`.
+- Tests:
+  - Deno unit tests for every request rule and the error mapping;
+  - a 20-step integration suite against the local stack: happy path, bad signature, revoked device, duplicate scan, unknown tag, plus every other error path;
+  - a scan round-trip check, measured locally at about 10 ms median and 40 ms max against the 2 s target.
 
 ### 4. Anomaly engine
 
-- Rules are pure functions in `packages/core`: impossible travel (device coordinates), timestamp regression or clock skew (`payload.timestamp` vs `created_at`), out-of-route order (`devices.sequence_order`), excessive dwell time.
-- Findings go to `anomalies` and set `items.status = 'flagged'`.
-- Synchronous rules run inside `submit-scan`. A scheduled sweep (pg_cron calling a function) re-verifies every chain and flags integrity failures and dwell.
+- Rules are pure functions in `packages/core`, filled into the `evaluateScan` hook the `scan` function already calls:
+  - impossible travel (device coordinates);
+  - timestamp regression or clock skew (`payload.timestamp` vs `created_at`);
+  - out-of-route order (`devices.sequence_order`);
+  - excessive dwell time.
+- Findings go to `anomalies` and set `items.status = 'flagged'`. `verify` shows open anomalies publicly, so `details` must never contain operator identity.
+- Consider also recording rejected forgeries (`invalid_signature`) as anomalies.
+- A scheduled sweep (pg_cron calling a function) re-verifies every chain and flags integrity failures and dwell.
 - Done when: every rule has positive and negative tests, and anomalies reach the admin review queue with a severity.
 
 ### 5. Frontend (`apps/web`)

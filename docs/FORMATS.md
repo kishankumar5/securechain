@@ -116,4 +116,4 @@ Computed independently by `packages/core/scripts/generate-vectors.mjs`, using on
 | `SC409`  | stale chain head (`seq` or `prev_hash` doesn't match). The device re-fetches the head and signs again |
 | `SCDUP`  | same item scanned by the same device within 60 seconds, or a reused nonce or signature                |
 
-PostgREST returns these as HTTP 400 with the code in the body. `submit-scan` maps them to proper status codes.
+PostgREST returns these as HTTP 400 with the code in the body. The `scan` Edge Function maps them to HTTP errors (`docs/API.md`).

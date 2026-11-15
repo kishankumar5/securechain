@@ -22,18 +22,20 @@ packages/core/         Shared TS library (shipped as source, no build): canonica
 supabase/migrations/   SQL migrations (schema, integrity triggers, append function, RLS)
 supabase/tests/        pgTAP tests (database/*.test.sql; shared fixtures in fixtures.psql)
 supabase/seed.sql      Local-only seed data
-supabase/functions/    Edge Functions (Deno)
+supabase/functions/    Edge Functions (Deno): scan, verify, register-device, register-item, anomalies;
+                       _shared/ helpers, _tests/ unit + integration tests, deno.json import map
 tools/simulator/       Checkpoint device simulator CLI (Node); keystore in .keys/ (gitignored)
-docs/                  PLAN.md, DECISIONS.md, FORMATS.md (byte formats + test vectors)
+docs/                  PLAN.md, DECISIONS.md, FORMATS.md (byte formats + test vectors), API.md
 ```
 
 ## Security invariants
 
 - Device private keys never leave the device. They are never stored in the database, never sent to the server, and never committed. Only public keys get registered.
-- Ledger rows are written only through `public.append_ledger_entry`, which only `service_role` may execute. The `submit-scan` Edge Function calls it after verifying the signature. No role, including `service_role`, has direct INSERT/UPDATE/DELETE on ledger tables, and triggers make them append-only.
+- Ledger rows are written only through `public.append_ledger_entry`, which only `service_role` may execute. The `scan` Edge Function calls it after verifying the Ed25519 signature (Postgres can't check signatures). No role, including `service_role`, has direct INSERT/UPDATE/DELETE on ledger tables, and triggers make them append-only.
 - Use audited libraries for crypto primitives (`@noble/curves`, `@noble/hashes`). Never hand-roll crypto.
 - Everything that is signed or hashed goes through the canonical encoder in `packages/core`, or its Postgres mirror (`private.canonical_json` and the hash functions). Both must match `docs/FORMATS.md` and its test vectors. Never sign or hash ad-hoc `JSON.stringify` output. Never change a format in place; bump the version tag instead.
 - Every signature and hash input starts with a versioned domain-separation tag (e.g. `securechain/v1/scan`) followed by `0x00`.
+- Edge Functions return errors only as `{ error: { code, message, details? } }` (`docs/API.md`), authenticate callers themselves, and never return operator identity from public endpoints (`verify`, including anomaly details).
 - API roles get no default privileges in `public`. Every new table must enable RLS and explicitly grant only what each role needs, and every new function must explicitly grant execute.
 - The public verifier re-checks hashes and signatures in the browser. It never trusts a server-provided "valid" flag.
 - Service-role / secret keys stay server-side only. Never expose them through `VITE_*` variables.
@@ -64,16 +66,19 @@ npm run db:start       # start the local Supabase stack (applies migrations + se
 npm run db:reset       # rebuild the local DB from migrations + seed.sql
 npm run db:stop        # stop the local stack
 npm test               # everything below (needs the local stack running)
+npm run test:functions # Edge Function unit + integration tests (Deno)
+npm run functions:reload  # restart the edge runtime after editing function code
 npm run test:db        # pgTAP (supabase test db)
 npm run test:ts        # Vitest: core in Node + headless Chrome, and core-vs-Postgres integration
 npm run test:deno      # core under Deno (the Edge Function runtime)
-npm run typecheck      # tsc for packages/core
+npm run typecheck      # tsc for packages/core + deno check for functions
 npm run vectors        # regenerate packages/core/test/vectors.json (must not change unless formats do)
-npm run lint           # ESLint
+npm run lint           # ESLint + deno lint
 npm run format         # Prettier
 npx supabase status    # local URLs and keys (copy into .env.local)
 ```
 
 New migration: `npx supabase migration new <name>`, then `npm run db:reset && npm test`.
+New Edge Function: add a `[functions.<name>]` block in `supabase/config.toml` (verify_jwt = false, shared import map), then `npm run db:stop && npm run db:start`.
 
 Browser tests use the installed Google Chrome. If Vitest fails with "Cannot find native binding" (npm/cli#4828), delete `node_modules` and `package-lock.json` and run `npm install`.

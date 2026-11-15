@@ -101,7 +101,7 @@ export function verifyScan(
   }
 }
 
-/** What a device sends to submit-scan; field names match append_ledger_entry. */
+/** What a device sends to the scan Edge Function (item_id is optional there; the tag identifies the item). */
 export interface ScanSubmission {
   item_id: string;
   device_id: string;

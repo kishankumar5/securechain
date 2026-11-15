@@ -422,3 +422,28 @@ enabled = true
 # formatted with uppercase keywords, indent 2, max width 180, trailing commas,
 # and column/key alignment. Set to "null" to emit raw, unformatted SQL.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":180,\"commaStyle\":\"trailing\"}"
+
+
+# Edge Functions. verify_jwt is off for all of them: each function
+# authenticates the caller itself (Supabase Auth getUser + profiles.role),
+# which works with publishable keys and asymmetric JWT signing keys.
+# verify is public by design. All share one import map.
+[functions.scan]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+[functions.verify]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+[functions.register-device]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+[functions.register-item]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+[functions.anomalies]
+verify_jwt = false
+import_map = "./functions/deno.json"

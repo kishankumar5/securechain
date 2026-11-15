@@ -32,13 +32,17 @@ export {
 } from './hash.ts';
 export {
   NONCE_RE,
+  SCAN_MAX_AGE_MS,
+  SCAN_MAX_FUTURE_MS,
   ScanPayloadError,
   TAG_ID_RE,
   TIMESTAMP_RE,
+  checkScanTimestamp,
   createScanPayload,
   randomNonce,
   validateScanPayload,
   type ScanPayload,
+  type ScanTimestampCheck,
 } from './payload.ts';
 export {
   buildSignedMessage,
@@ -73,3 +77,9 @@ export {
   type ItemRow,
   type LedgerEntryRow,
 } from './rows.ts';
+export {
+  evaluateScan,
+  type AnomalyFinding,
+  type AnomalySeverity,
+  type ScanEvaluationContext,
+} from './anomalies.ts';

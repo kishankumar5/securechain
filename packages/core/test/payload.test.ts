@@ -1,12 +1,56 @@
 import { describe, expect, it } from 'vitest';
 import {
   NONCE_RE,
+  SCAN_MAX_AGE_MS,
+  SCAN_MAX_FUTURE_MS,
   ScanPayloadError,
+  checkScanTimestamp,
   createScanPayload,
+  evaluateScan,
   randomNonce,
   validateScanPayload,
   type ScanPayload,
 } from '../src/index.ts';
+import { makeChain } from './helpers.ts';
+
+describe('checkScanTimestamp', () => {
+  const now = Date.parse('2026-11-16T10:00:00.000Z');
+  const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+
+  it('accepts clocks within the window, at both edges', () => {
+    expect(checkScanTimestamp(at(0), now)).toEqual({ ok: true, skewMs: 0 });
+    expect(checkScanTimestamp(at(SCAN_MAX_FUTURE_MS), now).ok).toBe(true);
+    expect(checkScanTimestamp(at(-SCAN_MAX_AGE_MS), now).ok).toBe(true);
+  });
+
+  it('rejects timestamps too far in the future', () => {
+    expect(checkScanTimestamp(at(SCAN_MAX_FUTURE_MS + 1), now)).toEqual({
+      ok: false,
+      reason: 'in_future',
+      skewMs: SCAN_MAX_FUTURE_MS + 1,
+    });
+  });
+
+  it('rejects timestamps too far in the past', () => {
+    expect(checkScanTimestamp(at(-SCAN_MAX_AGE_MS - 1), now)).toMatchObject({
+      ok: false,
+      reason: 'too_old',
+    });
+  });
+
+  it('honors custom limits', () => {
+    expect(checkScanTimestamp(at(2_000), now, { maxFutureMs: 1_000, maxAgeMs: 1_000 }).ok).toBe(
+      false,
+    );
+  });
+});
+
+describe('evaluateScan', () => {
+  it('has no rules until Phase 4', () => {
+    const { item, devices, entries } = makeChain(1);
+    expect(evaluateScan({ item, entry: entries[0]!, device: devices[0]! })).toEqual([]);
+  });
+});
 
 const DEVICE = 'd0000000-0000-4000-8000-000000000001';
 const valid: ScanPayload = {

@@ -106,3 +106,42 @@ Alternatives not chosen:
 **An integration test runs the library against the real database.** It appends library-signed scans through `append_ledger_entry` and verifies the chain from anonymous reads. It also shows that Postgres stores a wrongly signed scan, because Postgres can't check Ed25519. That makes signature verification in `submit-scan` a hard requirement for Phase 3. Each run leaves its own test items in the local database; `npm run db:reset` clears them.
 
 **npm sometimes drops the `rolldown` macOS binding from the lockfile** (npm/cli#4828), which stops Vitest from starting. Regenerating `package-lock.json` and `node_modules` fixes it. This happened twice, both times after adding dependencies.
+
+## 2026-11-16 (Phase 3)
+
+**Five Edge Functions, as the owner specified:** `scan`, `verify`, `register-device`, `register-item`, `anomalies`. They replace the single `submit-scan` in the earlier plan. The admin functions don't change who enforces access: they write through a client acting as the caller, so RLS, column grants, and the guard triggers still decide. What they add is input checks that SQL can't do well, such as Ed25519 key validity and refusing anything that looks like a private key.
+
+**`scan` requires a signed-in operator.** This keeps settled decision 3: operators are bound to devices, and the private operator record per entry.
+
+- The body is the owner's `{ device_id, payload, signature }` plus the signed `seq` and `prev_hash`, keeping settled decision 1.
+- The item is found from `payload.tag_id`. An optional `item_id` must match.
+
+**`register-item` returns the genesis as an anchor (`seq 0`, `genesis_hash`), not a ledger row.** The owner chose a per-item genesis hash in Phase 2, and every ledger row must carry a device signature. The function also checks that Postgres and `@securechain/core` computed the same genesis.
+
+**Duplicate handling (idempotency):**
+
+- **Exact replay** (same signature): returns the original entry with `200 { duplicate: true, reason: "already_recorded" }`. This is checked before the clock window, so a late retry still gets its original.
+- **Same device and item within 60 s:** returns the original with `reason: "scanned_within_window"`.
+- **Same nonce, different scan:** `409 nonce_reused`.
+- Nothing is ever re-appended.
+
+**Clock window: a scan's `timestamp` may be at most 5 min ahead of or 1 h behind the server** (`SCAN_MAX_FUTURE_MS` and `SCAN_MAX_AGE_MS` in core). Devices sign against the live head (offline scanning is out of scope), so a legitimate scan is at most minutes old. The skew is returned in the error so a device can fix its clock.
+
+**`verify` is public and includes open anomalies, as the owner asked.**
+
+- It shows `rule`, `severity`, `details`, and timestamps.
+- `resolved_by` and operator identity are never included. Anomaly `details` must never contain operator identity, which is a rule for Phase 4.
+- Its `integrity` result is computed on the server with `verifyChain`. It's labeled advisory: the Phase 5 page recomputes it in the browser, per the standing project rule that verifiers never trust a server verdict.
+
+**One error format: `{ error: { code, message, details? } }`, with stable snake_case codes** (`docs/API.md`). Unexpected errors return `500 internal_error`. Their details go only to the server log, never the response, and request bodies are never logged.
+
+**Auth is checked inside every function, with `verify_jwt = false`.** `auth.getUser(token)` plus `profiles.role` works with the new publishable/secret keys and asymmetric JWT signing keys, where gateway JWT verification does not.
+
+**Functions import `packages/core` from outside `supabase/functions`.** The local edge runtime handles this, so there's no copied `_shared` library to keep in sync. Re-confirm on the first hosted deploy (Phase 8).
+
+- `supabase/functions/deno.json` is the one import map: it pins `@noble/*` 2.4.0 and `@supabase/supabase-js` 2.119.0.
+- Lockfiles are off, because the edge runtime (Deno 2.1) can't read the v5 lockfile that current Deno writes. Every import is pinned exactly.
+
+**Local edge runtime quirks.** Hot reload didn't pick up edits here: use `npm run functions:reload` after changing function code. A brand-new function also needs `npm run db:stop && npm run db:start`, since the function list is fixed at startup.
+
+**Measured performance.** A local scan round trip (auth, five lookups, signature check, append) took about 10 ms median and 40 ms max across 16 scans. That's well inside the 2 s target, which the integration test asserts.

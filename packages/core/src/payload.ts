@@ -71,3 +71,31 @@ export function validateScanPayload(value: unknown): asserts value is ScanPayloa
     throw new ScanPayloadError('payload.nonce must be 32 lowercase hex characters');
   }
 }
+
+/** A scan's device clock may run at most this far ahead of the server. */
+export const SCAN_MAX_FUTURE_MS = 5 * 60_000;
+/**
+ * A scan must reach the server within this long of being signed. Devices sign
+ * against the live chain head (offline scanning is out of scope), so anything
+ * older is a replay or a badly wrong clock.
+ */
+export const SCAN_MAX_AGE_MS = 60 * 60_000;
+
+export type ScanTimestampCheck =
+  { ok: true; skewMs: number } | { ok: false; reason: 'in_future' | 'too_old'; skewMs: number };
+
+/** Compares payload.timestamp with the server clock. skewMs > 0 means the device is ahead. */
+export function checkScanTimestamp(
+  timestamp: string,
+  nowMs: number,
+  limits: { maxFutureMs: number; maxAgeMs: number } = {
+    maxFutureMs: SCAN_MAX_FUTURE_MS,
+    maxAgeMs: SCAN_MAX_AGE_MS,
+  },
+): ScanTimestampCheck {
+  const skewMs = Date.parse(timestamp) - nowMs;
+  if (!Number.isFinite(skewMs)) return { ok: false, reason: 'too_old', skewMs: Number.NaN };
+  if (skewMs > limits.maxFutureMs) return { ok: false, reason: 'in_future', skewMs };
+  if (-skewMs > limits.maxAgeMs) return { ok: false, reason: 'too_old', skewMs };
+  return { ok: true, skewMs };
+}
