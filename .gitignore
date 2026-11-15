@@ -1,0 +1,33 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+build/
+.vite/
+coverage/
+
+# env and secrets (keep .env.example committed)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+tools/simulator/.keys/
+
+# supabase local state
+supabase/.branches/
+supabase/.temp/
+
+# deploy
+.vercel/
+
+# test artifacts
+playwright-report/
+test-results/
+
+# os / editors
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
