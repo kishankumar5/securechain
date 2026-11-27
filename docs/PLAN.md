@@ -67,12 +67,15 @@ Every phase ends with passing tests and a conventional commit.
 - Tests: unit tests for every rule both ways; pgTAP for storage, dedupe, flagging, and RLS; one integration test per rule through the `scan` function.
 - Not built, because the owner's Phase 4 spec didn't include them: clock-skew and dwell-time rules, and a scheduled whole-ledger re-verification sweep. They can be added as rules or a cron job later.
 
-### 5. Frontend (`apps/web`)
+### 5. Frontend (`apps/web`) ✅
 
-- Public: `/verify/:itemId` (QR-friendly) with a timeline and per-entry status. Verification runs in the browser.
-- Operator: login, assigned devices, submit scan. The browser can act as a device by keeping a non-extractable key in IndexedDB.
-- Admin: register devices and items (with QR generation), revoke devices, review anomalies.
-- Done when: all three flows work against local Supabase, and the verification-result components have tests.
+- React + TypeScript + Vite, with Supabase Auth and role-based route guards. Responsive down to phone width, light and dark.
+- Public verifier (the landing page): enter or scan a tag, get a verdict (Verified, Flagged, or Chain broken) computed in the browser, then a custody timeline. Each entry shows its checkpoint, time, device, short hash, and a link to the entry its `prev_hash` points at. Open anomalies show inline.
+- Operator: pick an assigned device, enter or scan a tag, and submit a scan signed with the device key held in this browser (non-extractable Web Crypto key in IndexedDB). Shows the result and any anomaly raised.
+- Admin: register devices (key pair generated in the browser, public key uploaded, operators assigned), change assignments, revoke devices, register items with a printable QR label, and work the anomaly review queue.
+- Tests: browser verification logic (honest, tampered, relinked, truncated, wrong tag, swapped key, revoked device, flagged), Web Crypto keys in Chrome (non-extractable, IndexedDB round trip, byte-identical signatures, a full chain that verifies), anomaly wording, tag parsing, and the record view and scanner components.
+- Checked by hand against local Supabase: every flow above, on desktop and at phone width.
+- Left for later: CSP headers (Phase 8), bundle splitting, and a live-camera scan on a real phone (needs HTTPS).
 
 ### 6. Device simulator (`tools/simulator`)
 
@@ -84,6 +87,7 @@ Every phase ends with passing tests and a conventional commit.
 
 - Playwright end-to-end tests for the verifier and admin flows.
 - RLS and privilege-escalation tests.
+- Scan a printed QR label with a real phone camera, over HTTPS.
 - Database-tamper test: edit a row directly and confirm both the verifier and the sweep catch it.
 - Concurrent-scan test.
 - GitHub Actions CI.
@@ -92,7 +96,7 @@ Every phase ends with passing tests and a conventional commit.
 ### 8. Deploy
 
 - Supabase cloud: push migrations (never the local seed), deploy functions, set secrets. Decide whether to turn off open signups so admins invite operators.
-- Vercel: deploy `apps/web` with its env vars.
+- Vercel: deploy `apps/web` with its env vars and security headers (a Content-Security-Policy allowing only the Supabase origin).
 - Seed demo data with the simulator.
 - This phase needs your Supabase and Vercel accounts, so I'll ask before starting it.
 - Optional: regularly publish a digest of all chain heads somewhere outside the database. This makes a full chain rewrite or a truncated tail detectable even by someone with direct database access.

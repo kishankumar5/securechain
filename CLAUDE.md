@@ -63,6 +63,8 @@ Docker Desktop must be running. The Supabase CLI is a dev dependency; use `npx s
 
 ```bash
 npm install            # install tooling
+npm run dev            # web app at http://127.0.0.1:5173 (needs the local stack and .env.local)
+npm run build          # type-check and build apps/web
 npm run db:start       # start the local Supabase stack (applies migrations + seed on first run)
 npm run db:reset       # rebuild the local DB from migrations + seed.sql
 npm run db:stop        # stop the local stack
@@ -82,5 +84,7 @@ npx supabase status    # local URLs and keys (copy into .env.local)
 New migration: `npx supabase migration new <name>`, then `npm run db:reset && npm test`.
 New anomaly rule: a pure function in `packages/core/src/rules.ts`, added to `SCAN_RULES`, with positive and negative tests in `test/rules.test.ts` and an integration test through `scan`. Its `details` must never include operator identity.
 New Edge Function: add a `[functions.<name>]` block in `supabase/config.toml` (verify_jwt = false, shared import map), then `npm run db:stop && npm run db:start`.
+
+Device keys live in the browser's IndexedDB for one origin; keep using http://127.0.0.1:5173 (not localhost). The camera and Web Crypto need HTTPS on anything but localhost.
 
 Browser tests use the installed Google Chrome. If Vitest fails with "Cannot find native binding" (npm/cli#4828), delete `node_modules` and `package-lock.json` and run `npm install`.

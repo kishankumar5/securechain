@@ -11,6 +11,8 @@
     "node": ">=22"
   },
   "scripts": {
+    "dev": "npm run dev -w apps/web",
+    "build": "npm run build -w apps/web",
     "db:start": "supabase start -x realtime,storage-api,imgproxy,logflare,vector,supavisor",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
@@ -21,7 +23,7 @@
     "test:ts": "vitest run",
     "test:deno": "deno test --allow-read packages/core/test/deno/",
     "test:functions": "deno test --config supabase/functions/deno.json --allow-net=127.0.0.1:54321 --allow-run=npx --allow-env --allow-read supabase/functions/_tests/",
-    "typecheck": "tsc --noEmit -p packages/core && deno check --config supabase/functions/deno.json supabase/functions/*/index.ts supabase/functions/_tests/*.ts",
+    "typecheck": "tsc --noEmit -p packages/core && tsc --noEmit -p apps/web && deno check --config supabase/functions/deno.json supabase/functions/*/index.ts supabase/functions/_tests/*.ts",
     "vectors": "node packages/core/scripts/generate-vectors.mjs",
     "lint": "eslint . && deno lint --config supabase/functions/deno.json supabase/functions",
     "format": "prettier --write .",
@@ -33,6 +35,8 @@
     "@vitest/browser-playwright": "^5.1.0",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
     "fast-check": "^4.10.2",
     "globals": "^17.14.0",
     "playwright": "^1.65.1",

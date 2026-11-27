@@ -181,3 +181,39 @@ Comparing consecutive scans by the same device is skipped, since that's already 
 **Rule evaluation can't fail a scan after it's recorded.** If evaluation errors, the entry is already in the ledger, so the response is still `201`, with `anomaly_check: "failed"` and a server-side log, rather than an error that would invite a retry.
 
 **`npm run functions:reload` now restarts the whole stack (data is kept).** The edge runtime only sees module files that existed when the stack started, so adding `rules.ts` crashed every function until a full restart. Restarting just the container isn't enough.
+
+## 2026-11-26 (Phase 5)
+
+**The web app is React 19 + Vite 8 + React Router 7, styled with one hand-written stylesheet.** No UI kit or CSS framework, so the look is our own: warm paper surfaces, ink type, monospace for evidence (tags, hashes, sequence numbers), and three verdict colors (verified, flagged, broken) used the same way everywhere. Light and dark follow the system setting, and reduced motion, reduced transparency, and high contrast are respected. React Router 7 was chosen over 8 because 8 shipped days ago.
+
+**Device keys in the browser are Web Crypto Ed25519 keys, created or imported as non-extractable and stored in IndexedDB as `CryptoKey` objects.**
+
+- Page scripts can ask the browser to sign with a key but can never read its private bytes, so a key can't be copied out of the browser, even by injected script. Injected script could still sign while the page is open; that's the limit of what a browser can offer.
+- Web Crypto is the browser's own audited implementation; nothing is hand-rolled. Ed25519 is deterministic, so its signatures are byte-identical to `@securechain/core`'s (a test checks this). Every new or imported key is self-tested against core's strict verifier before it's stored. All verification still goes through `@noble/curves`.
+- Keys belong to one browser profile and one origin. `localhost` and `127.0.0.1` are different origins, so the dev server is pinned to `127.0.0.1:5173`.
+- Web Crypto and the camera both need a secure context. A phone opening the dev server by LAN address over plain HTTP can't hold keys or scan, so phone testing needs HTTPS (the Phase 8 deploy, or a tunnel).
+
+**Registering a device generates its key pair in the admin's browser; only the 32-byte public key is sent.** The private key is stored under the id the server returns. Operators scan from the browser that holds the key. An operator can also import a device's PKCS#8 key file (the simulator's format, so the seed devices work in a browser). The import is refused unless the key matches the registered public key, and the raw bytes are wiped once the non-extractable key exists.
+
+**Admins assign operators to a device when registering it, and can change the assignment later from the device list.** Without this, a device registered from the console couldn't be used until someone edited `device_assignments` by hand.
+
+**Revoking a device asks for confirmation and deletes this browser's copy of its key.** Revocation is permanent, so a revoked device's key has no further use.
+
+**The public verifier recomputes everything in the browser and ignores the server's `integrity` result.**
+
+- `checkCustody` runs `verifyChain` on the returned entries and device keys. It also checks that the record is for the tag that was asked for, so a server can't answer with a different item's valid chain.
+- Server data can only make the verdict worse. Chain broken beats flagged, and flagged (the item's status or any open anomaly) beats verified.
+- Each entry shows its own state. An entry that checks out on its own but comes after a failed one is marked "after a break", not verified.
+- The page says plainly that this proves the entries shown are authentic and in order, but can't prove nothing was cut from the end. That needs the optional published head digest in Phase 8.
+
+**QR labels encode the item's verify URL, so a phone's own camera opens the record.** The in-app scanner accepts either a bare tag or a `/verify/<tag>` URL from any deployment. It extracts only the tag and never follows the URL. It uses the native `BarcodeDetector` where available and falls back to jsQR, loaded on demand. Typing the tag is always offered as a fallback.
+
+**The operator flow reads the item's head from the public `items` table, signs, and submits.** On `stale_head` (another scan landed first) it re-signs against the head the server reports, up to three attempts.
+
+**Route guards are for navigation only; authorization stays on the server.** The Edge Functions and RLS enforce every role check. The client guard redirects signed-out users to sign-in (with a same-app `next` path, never an external URL) and shows the wrong role a "this area is for…" page.
+
+**The app refuses to start if `VITE_SUPABASE_PUBLISHABLE_KEY` is a secret or service-role key.** Only `VITE_*` variables reach the bundle, and a build check confirmed the only key in it is the publishable one. The local seed accounts are shown on the sign-in page only in development builds.
+
+**Dialogs render into `<body>`.** A dialog opened from inside a form (the camera scanner, opened from the scan form) would otherwise nest its own form inside that form, and pressing Enter reloaded the page. A regression test covers it.
+
+**Not done in this phase:** a Content-Security-Policy (it belongs in the Vercel headers in Phase 8), splitting the 190 KB gzipped main bundle, and a live-camera scan on a real phone. The camera is blocked in the preview pane used for testing, but QR decoding was checked on a generated label.
