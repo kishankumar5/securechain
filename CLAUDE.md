@@ -65,6 +65,7 @@ Docker Desktop must be running. The Supabase CLI is a dev dependency; use `npx s
 npm install            # install tooling
 npm run dev            # web app at http://127.0.0.1:5173 (needs the local stack and .env.local)
 npm run build          # type-check and build apps/web
+npm run sim -- <cmd>   # device simulator: setup, journey, attack, load (README "Demo script")
 npm run db:start       # start the local Supabase stack (applies migrations + seed on first run)
 npm run db:reset       # rebuild the local DB from migrations + seed.sql
 npm run db:stop        # stop the local stack

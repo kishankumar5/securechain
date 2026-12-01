@@ -24,8 +24,10 @@ select ok(
 );
 
 select is(
+  -- Only the seed devices: other suites register and assign devices of their own.
   (select count(*) from public.device_assignments
-   where operator_id = 'a0000000-0000-4000-8000-000000000002'),
+   where operator_id = 'a0000000-0000-4000-8000-000000000002'
+     and device_id::text like 'd0000000-%'),
   4::bigint,
   'the seed operator is assigned to all four checkpoints'
 );

@@ -77,11 +77,17 @@ Every phase ends with passing tests and a conventional commit.
 - Checked by hand against local Supabase: every flow above, on desktop and at phone width.
 - Left for later: CSP headers (Phase 8), bundle splitting, and a live-camera scan on a real phone (needs HTTPS).
 
-### 6. Device simulator (`tools/simulator`)
+### 6. Device simulator (`tools/simulator`) ✅
 
-- The seed checkpoints have real coordinates, so a demo journey run in real time would correctly trip `impossible_travel`. The normal-journey scenario should configure demo transit times in `checkpoint_transit_times`.
-- CLI with `keygen`, `scan`, and scripted scenarios: a normal multi-checkpoint journey plus attacks (forged signature, replay, impossible travel, revoked device, two devices racing for the same head).
-- Done when: the scenario suite produces the expected accepted, rejected, and flagged outcomes.
+- A Node/TypeScript CLI (`npm run sim -- <command>`), per the owner's spec. It's a plain API client: it uses the publishable key and the admin and operator accounts, never the secret key.
+  - `setup`: registers N checkpoint devices (default 4) through the API. Their keys are generated locally and stored as PEM files in the gitignored `tools/simulator/.keys/`. The devices are assigned to the operator, and time-compressed transit times (2 s per leg) are configured between them.
+  - `journey <tag>`: a legitimate trip through every checkpoint in order, a few seconds apart. It expects no anomalies.
+  - `attack <tag> <type>`: `skip-checkpoint`, `impossible-travel`, `forged-signature`, `replay`, or `tamper-db`. Each one checks its own expected outcome and exits non-zero if the attack isn't caught. `tamper-db` edits a ledger row directly in the local Postgres and shows `verifyChain` catching it.
+  - `load`: 50 devices scanning 5 items at once. It reports p50 and p95 latency and checks every chain for forks.
+- The README has a "Demo script" section that runs all of it end to end, including the web app.
+- Tests: unit tests (PEM keys, config, route plan, statistics, fork detection), and an integration test that runs every command against the local stack.
+- Measured locally: 250 of 250 scans accepted, zero forks, and a p95 scan round trip of 80–310 ms (target: 2 s). End to end, including waiting for a turn on a chain about 10 devices are racing for, p95 is 2–3 s.
+- The draft plan's revoked-device and racing-devices scenarios: a revoked device is covered by the Phase 3 integration tests, and racing is what `load` does.
 
 ### 7. Testing and hardening
 

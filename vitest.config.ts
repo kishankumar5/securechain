@@ -55,6 +55,25 @@ export default defineConfig({
           testTimeout: 30_000,
         },
       },
+      {
+        test: {
+          name: 'simulator',
+          root: 'tools/simulator',
+          include: ['test/*.test.ts'],
+          environment: 'node',
+        },
+      },
+      {
+        // Needs the local Supabase stack (npm run db:start).
+        test: {
+          name: 'simulator-integration',
+          root: 'tools/simulator',
+          include: ['test/integration/**/*.test.ts'],
+          environment: 'node',
+          testTimeout: 120_000,
+          hookTimeout: 60_000,
+        },
+      },
     ],
   },
 });
