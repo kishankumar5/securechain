@@ -1,7 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    // ES2024 for String.prototype.isWellFormed; DOM for TextEncoder and Web Crypto,
+    // ES2024 for current built-ins; DOM for TextEncoder and Web Crypto,
     // which Node, Deno, and browsers all provide.
     "lib": ["ES2024", "DOM"],
     "types": ["node"],

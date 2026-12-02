@@ -133,12 +133,17 @@ export function verifyChain(
     } else if (message !== null && !verifyScan(message, entry.signature, device.public_key)) {
       flag('bad_signature', index, `${label} signature does not verify`);
     }
-    if (device && device.revoked_at_ms !== null && entry.created_at_ms >= device.revoked_at_ms) {
+    // Written as "not before" so an unparseable revocation time fails closed.
+    if (device && device.revoked_at_ms !== null && !(entry.created_at_ms < device.revoked_at_ms)) {
       flag('device_revoked', index, `${label} was accepted after its device was revoked`);
     }
 
     if (message !== null) {
-      if (!isHex(entry.signature, 64) || !Number.isSafeInteger(entry.created_at_ms)) {
+      if (
+        !isHex(entry.signature, 64) ||
+        !Number.isSafeInteger(entry.created_at_ms) ||
+        entry.created_at_ms < 0
+      ) {
         flag('malformed_entry', index, `${label} has a malformed signature or timestamp`);
       } else if (
         computeEntryHash(message, entry.signature, entry.created_at_ms) !== entry.entry_hash

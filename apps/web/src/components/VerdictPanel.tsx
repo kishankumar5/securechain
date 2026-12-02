@@ -31,7 +31,8 @@ function summary(report: CustodyReport): string {
 
 export function VerdictPanel({ report }: { report: CustodyReport }) {
   const { item, verdict } = report;
-  const latest = report.entries.at(-1);
+  // Only an entry that verified (with everything before it) says where the item really was.
+  const latest = report.entries.findLast((e) => e.state === 'verified');
   const [copied, setCopied] = useState(false);
 
   const copyLink = async () => {
@@ -72,7 +73,9 @@ export function VerdictPanel({ report }: { report: CustodyReport }) {
                     <span className="muted"> · {formatRelative(latest.entry.created_at)}</span>
                   </>
                 ) : (
-                  <span className="muted">Not scanned yet</span>
+                  <span className="muted">
+                    {report.entries.length > 0 ? 'No verified scans' : 'Not scanned yet'}
+                  </span>
                 )}
               </dd>
             </div>
@@ -119,6 +122,8 @@ export function VerdictPanel({ report }: { report: CustodyReport }) {
           Hashes and signatures were recomputed here with the same open-source library the server
           uses; the server’s own verdict was ignored. A check like this proves the entries shown are
           authentic and in order. It can’t prove that nothing was cut from the end of the record.
+          Checkpoint names and locations come from the device registry: they’re fixed once a device
+          has scanned, but they aren’t covered by the signatures.
         </p>
       </details>
     </>

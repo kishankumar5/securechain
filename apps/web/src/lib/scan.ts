@@ -1,9 +1,15 @@
 // Operator scan: read the item's head, sign the next entry with this
 // browser's device key, and submit it to the scan Edge Function.
 
-import { buildSignedMessage, byteaToHex, createScanPayload, isHex } from '@securechain/core';
+import {
+  buildSignedMessage,
+  byteaToHex,
+  createScanPayload,
+  isHex,
+  verifyScan,
+} from '@securechain/core';
 import { ApiError, callFunction, fromPostgrest } from './api.ts';
-import { signWithDeviceKey } from './keystore.ts';
+import { KeystoreError, signWithDeviceKey } from './keystore.ts';
 import { accessToken, supabase } from './supabase.ts';
 import type { Anomaly, ItemStatus, LedgerEntry } from './types.ts';
 
@@ -41,10 +47,12 @@ const MAX_ATTEMPTS = 3;
 
 export async function submitScan(options: {
   deviceId: string;
+  /** The device's registered public key (hex): the signature is checked against it before sending. */
+  publicKey: string;
   tagId: string;
   onStage?: (stage: ScanStage) => void;
 }): Promise<ScanOutcome> {
-  const { deviceId, tagId, onStage } = options;
+  const { deviceId, publicKey, tagId, onStage } = options;
   const token = await accessToken();
   onStage?.('head');
   let head = await readHead(tagId);
@@ -61,6 +69,14 @@ export async function submitScan(options: {
       payload,
     });
     const signature = await signWithDeviceKey(deviceId, message);
+    // A key that doesn't match the registered one would be rejected and logged
+    // publicly as a forged scan. Catch that here instead.
+    if (!verifyScan(message, signature, publicKey)) {
+      throw new KeystoreError(
+        'key_mismatch',
+        "The key in this browser doesn't match this device's registered public key, so the scan wasn't sent.",
+      );
+    }
 
     onStage?.('submitting');
     try {

@@ -4,9 +4,6 @@
   "private": true,
   "description": "Checkpoint device simulator: demo journeys, attack scenarios, and load tests against the SecureChain API.",
   "type": "module",
-  "bin": {
-    "securechain-sim": "./src/cli.ts"
-  },
   "scripts": {
     "sim": "node src/cli.ts",
     "typecheck": "tsc --noEmit -p ."

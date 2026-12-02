@@ -114,3 +114,40 @@ describe('canonicalize', () => {
     expect(canonicalize(o)).toBe('{"a":1,"b":2}');
   });
 });
+
+describe('lone-surrogate check without String.prototype.isWellFormed', () => {
+  it('agrees with the built-in on arbitrary UTF-16', () => {
+    fc.assert(
+      fc.property(
+        fc.string({ unit: 'binary', maxLength: 12 }).filter((s) => !s.includes('\u0000')),
+        (s) => {
+          let threw = false;
+          try {
+            canonicalize({ s });
+          } catch (error) {
+            threw = error instanceof CanonicalJsonError;
+          }
+          expect(threw).toBe(!s.isWellFormed());
+        },
+      ),
+      { numRuns: 2000 },
+    );
+  });
+
+  it('works where the built-in is missing (Safari before 16.4)', () => {
+    const original = String.prototype.isWellFormed;
+    Reflect.deleteProperty(String.prototype, 'isWellFormed');
+    try {
+      expect(canonicalize({ a: 'é😀😀' })).toBe('{"a":"é😀😀"}');
+      for (const bad of ['\ud800', '\udc00', 'x\ud83d', '\ud83d\ud83d', '\ude00\ud83d']) {
+        expect(() => canonicalize({ a: bad }), JSON.stringify(bad)).toThrow(CanonicalJsonError);
+      }
+    } finally {
+      Object.defineProperty(String.prototype, 'isWellFormed', {
+        value: original,
+        writable: true,
+        configurable: true,
+      });
+    }
+  });
+});

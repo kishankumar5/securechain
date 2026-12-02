@@ -12,12 +12,12 @@ import {
   TAG_ID_RE,
   verifyChain,
 } from '../../../packages/core/src/index.ts';
+import { fetchEntries } from '../_shared/chain.ts';
 import { ApiError, json, requireMethod, routeSegments, serve } from '../_shared/http.ts';
 import {
   ANOMALY_COLUMNS,
   DEVICE_COLUMNS,
   deviceJson,
-  ENTRY_COLUMNS,
   entryJson,
   ITEM_COLUMNS,
   itemJson,
@@ -25,7 +25,6 @@ import {
   publicAnomalyJson,
   type AnomalyRow,
   type DeviceRow,
-  type EntryRow,
   type ItemRow,
 } from '../_shared/rows.ts';
 import { serviceClient } from '../_shared/supabase.ts';
@@ -47,14 +46,10 @@ export async function handleVerify(req: Request): Promise<Response> {
   );
   if (!item) throw new ApiError(404, 'item_not_found', 'No item is registered with that tag_id.');
 
-  const [entriesResult, anomaliesResult] = await Promise.all([
-    db
-      .from('ledger_entries')
-      .select(ENTRY_COLUMNS)
-      .eq('item_id', item.id)
-      .order('seq')
-      .limit(MAX_ENTRIES)
-      .returns<EntryRow[]>(),
+  const [entries, anomaliesResult] = await Promise.all([
+    // Every entry, paged past PostgREST's row cap (not just up to the head, so
+    // rows beyond it would show up as a head mismatch).
+    fetchEntries(db, item.id, { max: MAX_ENTRIES }),
     db
       .from('anomalies')
       .select(ANOMALY_COLUMNS)
@@ -63,7 +58,13 @@ export async function handleVerify(req: Request): Promise<Response> {
       .order('created_at')
       .returns<AnomalyRow[]>(),
   ]);
-  const entries = must(entriesResult, 'ledger lookup');
+  if (entries.length > MAX_ENTRIES) {
+    throw new ApiError(
+      413,
+      'chain_too_long',
+      `This item has more than ${MAX_ENTRIES} ledger entries, more than one verify response returns.`,
+    );
+  }
   const anomalies = must(anomaliesResult, 'anomaly lookup');
 
   const deviceIds = [...new Set(entries.map((e) => e.device_id))];

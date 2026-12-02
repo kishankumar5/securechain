@@ -139,8 +139,8 @@ select lives_ok($$ select pg_temp.append('item1', 'dev2', 'op', 2, pg_temp.head(
   'service_role appends through append_ledger_entry');
 select throws_ok($$ update public.items set current_head_hash = genesis_hash where id = pg_temp.fx('item1') $$,
   '42501', null, 'service_role cannot move an item head directly');
-select lives_ok($$ update public.items set status = 'flagged' where id = pg_temp.fx('item1') $$,
-  'service_role can flag an item');
+select throws_ok($$ update public.items set status = 'flagged' where id = pg_temp.fx('item1') $$,
+  '42501', null, 'service_role cannot set items.status directly (only open anomalies flag an item)');
 
 reset role;
 

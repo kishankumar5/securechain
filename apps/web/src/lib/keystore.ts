@@ -228,7 +228,8 @@ function pemToDer(pem: string): Uint8Array<ArrayBuffer> {
 /**
  * Imports a device's Ed25519 private key from a PKCS#8 PEM file (as written
  * by the device simulator) as a non-extractable key. The key must match the
- * device's registered public key. The raw bytes are wiped after import.
+ * device's registered public key. The decoded key bytes are zeroed after import;
+ * the PEM text itself is a JS string and can't be wiped.
  */
 export async function importDeviceKeyFile(
   deviceId: string,

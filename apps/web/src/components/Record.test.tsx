@@ -49,6 +49,9 @@ describe('custody record view', () => {
       .element(screen.getByRole('article', { name: 'Entry 3: After a break' }))
       .toBeVisible();
     await expect.element(screen.getByText('Signature doesn’t verify')).toBeVisible();
+    // "Last seen" comes only from an entry that verified, not the tampered one.
+    expect(document.querySelector('.facts')?.textContent).toContain('Checkpoint site 1');
+    expect(document.querySelector('.facts')?.textContent).not.toContain('Checkpoint site 3');
   });
 
   it('shows a flagged verdict with anomalies inline', async () => {

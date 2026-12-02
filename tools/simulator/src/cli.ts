@@ -1,10 +1,11 @@
-#!/usr/bin/env node
 // SecureChain checkpoint device simulator. Run with `npm run sim -- <command>`.
 
 import { parseArgs } from 'node:util';
 import { attack, ATTACKS, isAttack } from './commands/attack.ts';
 import { journey } from './commands/journey.ts';
 import { load } from './commands/load.ts';
+import { nfr } from './commands/nfr.ts';
+import { prune } from './commands/prune.ts';
 import { setup } from './commands/setup.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { SetupNeeded } from './context.ts';
@@ -31,6 +32,11 @@ Commands
   load                       Concurrent scans from many devices; latency and fork check
       --devices <n>          concurrent devices (default 50)
       --items <n>            items they all scan (default 5)
+      --rounds <n>           scans per device, each on a different item (default: every item)
+  prune                      List key files for devices the server no longer has
+      --yes                  delete them
+  nfr                        Measure the non-functional requirements (latency, 50-device
+                             concurrency, duplicate rejection, public verify)
 
 Options
   --keystore <dir>           where device keys live (default tools/simulator/.keys)
@@ -59,11 +65,13 @@ async function main(argv: string[]): Promise<number> {
       count: { type: 'string' },
       'leg-seconds': { type: 'string' },
       force: { type: 'boolean' },
+      yes: { type: 'boolean' },
       'min-delay': { type: 'string' },
       'max-delay': { type: 'string' },
       seq: { type: 'string' },
       devices: { type: 'string' },
       items: { type: 'string' },
+      rounds: { type: 'string' },
       keystore: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -110,11 +118,21 @@ async function main(argv: string[]): Promise<number> {
     case 'load': {
       const devices = number(values.devices, '--devices');
       const items = number(values.items, '--items');
+      const rounds = number(values.rounds, '--rounds');
       const report = await load(cfg, {
         ...(devices !== undefined && { devices }),
         ...(items !== undefined && { items }),
+        ...(rounds !== undefined && { rounds }),
       });
       return report.passed ? 0 : 1;
+    }
+    case 'prune': {
+      await prune(cfg, { yes: values.yes ?? false });
+      return 0;
+    }
+    case 'nfr': {
+      const results = await nfr(cfg);
+      return results.every((r) => r.passed) ? 0 : 1;
     }
     default:
       throw new UsageError(`Unknown command "${command}". Run with --help.`);

@@ -91,3 +91,14 @@ begin
     json_build_object('sub', pg_temp.fx(p_name), 'role', 'authenticated')::text, true);
 end;
 $$;
+
+-- New functions get no EXECUTE by default (migration 0700), so the API roles
+-- the tests switch to need it granted, just like the fx table above.
+grant execute on function
+  pg_temp.fx(text),
+  pg_temp.head(text),
+  pg_temp.entry_hex(text, integer),
+  pg_temp.payload(text, text),
+  pg_temp.append(text, text, text, integer, text, text, jsonb),
+  pg_temp.login(text)
+to anon, authenticated, service_role;

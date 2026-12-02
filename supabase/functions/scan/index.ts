@@ -6,15 +6,16 @@
 //
 // 1. the caller is a signed-in operator
 // 2. the device exists and is active
-// 3. the scanned tag is a registered item
-// 4. the Ed25519 signature verifies (Postgres cannot check this itself);
+// 3. the caller is assigned to the device
+// 4. the scanned tag is a registered item
+// 5. the Ed25519 signature verifies (Postgres cannot check this itself);
 //    a mismatch is logged as a signature_mismatch anomaly, then rejected
-// 5. idempotency: the same signed scan already recorded -> 200 with the original
-// 6. payload.timestamp is within the allowed clock window
-// 7. append_ledger_entry (operator assignment, head, duplicate window, nonce)
-// 8. anomaly rules (packages/core/src/rules.ts); any finding flags the item,
+// 6. idempotency: the same signed scan already recorded -> 200 with the original
+// 7. payload.timestamp is within the allowed clock window
+// 8. append_ledger_entry (assignment again, head, duplicate window, nonce)
+// 9. anomaly rules (packages/core/src/rules.ts); any finding flags the item,
 //    which still accepts later scans
-// 9. 201 with the new entry, the item's status, and any anomalies raised
+// 10. 201 with the new entry, the item's status, and any anomalies raised
 
 import {
   type AnomalyFinding,
@@ -28,10 +29,12 @@ import {
   hexToBytea,
   routeDeviceFromRow,
   SCAN_MAX_AGE_MS,
+  UUID_RE,
   SCAN_MAX_FUTURE_MS,
   signatureMismatchFinding,
   verifyScan,
 } from '../../../packages/core/src/index.ts';
+import { fetchEntries } from '../_shared/chain.ts';
 import { ApiError, json, readJsonObject, requireMethod, serve } from '../_shared/http.ts';
 import { mapAppendError } from '../_shared/ledger.ts';
 import { parseScanRequest } from '../_shared/requests.ts';
@@ -77,6 +80,22 @@ export async function handleScan(req: Request): Promise<Response> {
         revoked_at: device.revoked_at,
       },
     );
+  }
+
+  // The caller must operate this device. Checked before the signature, so an
+  // operator can't log anomalies (and flag items) through devices they don't
+  // hold. append_ledger_entry checks it again inside the transaction.
+  const assigned = must(
+    await db
+      .from('device_assignments')
+      .select('device_id')
+      .eq('device_id', device.id)
+      .eq('operator_id', caller.userId)
+      .maybeSingle(),
+    'assignment lookup',
+  );
+  if (!assigned) {
+    throw new ApiError(403, 'scan_not_permitted', 'You are not assigned to this device.');
   }
 
   // Item: the scanned tag.
@@ -219,16 +238,7 @@ async function evaluateEntry(
 ): Promise<AnomalyFinding[]> {
   // The chain up to this entry only, so a concurrent later scan can't make it
   // look like the head moved.
-  const entries = must(
-    await db
-      .from('ledger_entries')
-      .select(ENTRY_COLUMNS)
-      .eq('item_id', item.id)
-      .lte('seq', entry.seq)
-      .order('seq')
-      .returns<EntryRow[]>(),
-    'chain lookup',
-  );
+  const entries = await fetchEntries(db, item.id, { upToSeq: entry.seq });
   const deviceIds = [...new Set(entries.map((e) => e.device_id))];
   const devices = must(
     await db.from('devices').select(DEVICE_COLUMNS).in('id', deviceIds).returns<DeviceRow[]>(),
@@ -262,6 +272,9 @@ async function evaluateEntry(
 
 /** Admin-configured minimum transit time for a checkpoint pair (exact direction first). */
 async function configuredTransit(db: Db, fromId: string, toId: string): Promise<number | null> {
+  // Both ids come from the database, but this filter is built as a string, so never trust that.
+  if (!UUID_RE.test(fromId) || !UUID_RE.test(toId))
+    throw new Error('transit lookup: bad device id');
   const rows = must(
     await db
       .from('checkpoint_transit_times')

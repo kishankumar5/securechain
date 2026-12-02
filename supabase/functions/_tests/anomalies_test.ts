@@ -243,4 +243,42 @@ Deno.test('anomaly rules through the scan function', async (t) => {
     assert.equal(state.item.status, 'ok');
     assert.deepEqual(state.open_anomalies, []);
   });
+  await t.step(
+    'an operator not assigned to the device can neither scan nor flag the item',
+    async () => {
+      const key = generateKeyPair();
+      const res = await call('register-device', {
+        token: admin,
+        body: {
+          name: `AN ${run} unassigned`,
+          location: 'Anomaly bench unassigned',
+          sequence_order: 1,
+          public_key: key.publicKey,
+        },
+      });
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      const unassigned: Checkpoint = { key, id: res.body.device.id, order: 1 };
+      const item = await newItem('unassigned');
+
+      // A forgery is refused before it can be logged as a signature_mismatch.
+      const forged = await sign(unassigned, item.tag_id, generateKeyPair());
+      expectError(
+        await call('scan', { token: operator, body: scanBody(forged) }),
+        403,
+        'scan_not_permitted',
+      );
+      // So is a correctly signed scan: the operator doesn't hold this device.
+      const genuine = await sign(unassigned, item.tag_id);
+      expectError(
+        await call('scan', { token: operator, body: scanBody(genuine) }),
+        403,
+        'scan_not_permitted',
+      );
+
+      const state = await view(item.tag_id);
+      assert.equal(state.item.status, 'ok');
+      assert.equal(state.item.current_seq, 0);
+      assert.deepEqual(state.open_anomalies, []);
+    },
+  );
 });

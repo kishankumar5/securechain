@@ -289,6 +289,9 @@ export function OperatorPage() {
   const [stage, setStage] = useState<ScanStage | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [history, setHistory] = useState<Result[]>([]);
+  // Set synchronously, so a double click can't start a second submission
+  // before the first one has rendered its busy state.
+  const inFlight = useRef(false);
 
   if (devices.state.status === 'loading' || keys.state.status === 'loading') {
     return (
@@ -339,11 +342,17 @@ export function OperatorPage() {
   const scan = async (rawTag: string) => {
     const [tag, problem] = readTag(rawTag);
     setTagError(problem);
-    if (!tag || !selected || !ready || busy) return;
+    if (!tag || !selected || !ready || busy || inFlight.current) return;
+    inFlight.current = true;
     const at = new Date().toISOString();
     let next: Result;
     try {
-      const outcome = await submitScan({ deviceId: selected.id, tagId: tag, onStage: setStage });
+      const outcome = await submitScan({
+        deviceId: selected.id,
+        publicKey: selected.public_key,
+        tagId: tag,
+        onStage: setStage,
+      });
       const resultNames = new Map(names);
       if (outcome.kind === 'recorded') {
         const missing = [...new Set(outcome.anomalies.flatMap(anomalyDeviceIds))].filter(
@@ -361,6 +370,7 @@ export function OperatorPage() {
       next = { kind: 'error', error, tag, device: selected, at };
     } finally {
       setStage(null);
+      inFlight.current = false;
     }
     setResult(next);
     setHistory((h) => [next, ...h].slice(0, 6));

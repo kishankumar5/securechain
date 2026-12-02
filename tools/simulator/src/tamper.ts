@@ -12,6 +12,26 @@ export class TamperRefused extends Error {
   override name = 'TamperRefused';
 }
 
+/**
+ * Refuses anything but a local database. The hostname alone isn't enough:
+ * libpq-style connection strings can name another server in ?host= or
+ * ?hostaddr=, and pg honours those over the URL's hostname.
+ */
+export function assertLocalDatabase(dbUrl: string): void {
+  let url: URL;
+  try {
+    url = new URL(dbUrl);
+  } catch {
+    throw new TamperRefused('tamper-db needs a postgres:// connection URL.');
+  }
+  const redirected = ['host', 'hostaddr'].some((key) => url.searchParams.has(key));
+  if (!['postgres:', 'postgresql:'].includes(url.protocol) || !isLocalUrl(dbUrl) || redirected) {
+    throw new TamperRefused(
+      'tamper-db only ever runs against a local database (127.0.0.1 or localhost).',
+    );
+  }
+}
+
 /** Backdates the payload timestamp of one ledger entry. */
 export async function backdateEntry(
   dbUrl: string,
@@ -19,11 +39,7 @@ export async function backdateEntry(
   seq: number,
   timestamp: string,
 ): Promise<void> {
-  if (!isLocalUrl(dbUrl)) {
-    throw new TamperRefused(
-      'tamper-db only ever runs against a local database (127.0.0.1 or localhost).',
-    );
-  }
+  assertLocalDatabase(dbUrl);
   const client = new pg.Client({ connectionString: dbUrl });
   await client.connect();
   try {

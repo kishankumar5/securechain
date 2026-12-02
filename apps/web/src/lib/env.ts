@@ -1,23 +1,12 @@
 // Browser configuration. Only the project URL and the publishable key may
 // reach the browser; RLS and the Edge Functions protect the data.
 
+import { isServerSideKey } from './keys.ts';
+
+export { isServerSideKey };
+
 const url = import.meta.env.VITE_SUPABASE_URL?.trim() ?? '';
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? '';
-
-/** True if a key grants server-side (RLS-bypassing) access and must never ship to a browser. */
-export function isServerSideKey(value: string): boolean {
-  if (value.startsWith('sb_secret_')) return true;
-  const parts = value.split('.');
-  if (parts.length !== 3) return false;
-  try {
-    const claims = JSON.parse(atob(parts[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as {
-      role?: unknown;
-    };
-    return claims.role === 'service_role';
-  } catch {
-    return false;
-  }
-}
 
 function problem(): string | null {
   if (!url || !key) {

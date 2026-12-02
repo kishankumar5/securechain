@@ -35,7 +35,7 @@ export function parseTagInput(raw: string): string | null {
   return TAG_ID_RE.test(tag) ? tag : null;
 }
 
-export const TAG_HINT =
+const TAG_HINT =
   'Enter a tag like TAG-0001 (letters, digits, and . _ : - only), or scan its QR code.';
 
 /** Validates typed input; returns [tag, error]. */

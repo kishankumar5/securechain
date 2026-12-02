@@ -255,3 +255,30 @@ Comparing consecutive scans by the same device is skipped, since that's already 
 - End-to-end latency, which includes waiting for a turn on a contended chain, is reported alongside but doesn't decide pass or fail.
 
 **`05_seed` now counts only the seed devices' assignments.** Other suites assign the seed operator to devices they create, so `npm test` used to fail on its second run without a reset.
+
+## 2026-12-01 (Phase 7)
+
+The full review, with every finding and how it was handled, is in `docs/TEST_REPORT.md`. These are the decisions it led to.
+
+**An operator must be assigned to a device before the scan function looks at the signature.** Before this, any operator could send a junk signature through any device and log a public `signature_mismatch` that flagged the item. With open signup, "any operator" meant anyone. That contradicted the Phase 1 assumption that a new operator can do nothing until an admin assigns a device. `append_ledger_entry` still checks the assignment inside its transaction.
+
+**Self-signup is off and passwords must be at least 12 characters (local `config.toml`).** The app has no signup flow, and a self-made account got the operator role. Hosted Auth settings (invite-only, MFA for admins) are part of Phase 8.
+
+**A device's location, coordinates, and route position are fixed once it has recorded a scan.** They aren't signed, but the public record shows them for every entry the device signed, and the anomaly rules read them. Editing them would rewrite where past scans happened without breaking the chain. A device that moves becomes a new checkpoint, so register a new device. The display name stays editable. The verify page now says that these come from the device registry.
+
+**Revocation is stamped with the clock after the row lock is held, plus 1 ms.** This corrects the Phase 1 claim that revocation can't race a scan. A revoke that waited behind a scan's lock used to get its transaction's start time, which made a legitimate entry look "accepted after revocation" and the chain read as broken for good. `revoked_at` now sorts after every scan that committed first, at the millisecond precision the verifier compares. `verifyChain` also fails closed if a revocation time can't be read.
+
+**`items.status` can't be written by any API role.** It's recomputed from open anomalies under a lock on the item row, so a concurrent insert and resolve can't leave a flagged item marked `ok`.
+
+**The service role writes nothing directly.** Its unused INSERT, UPDATE, and DELETE grants are gone. It reads, and it runs `append_ledger_entry` and `record_anomalies`. Integration test setup now writes as the admin, through RLS, like the app does.
+
+**New functions get no EXECUTE for PUBLIC.** Every migration must grant execute explicitly, as the project's security rules already require. The test fixtures grant their helpers to the roles they switch to.
+
+**Chains are read in pages.** PostgREST caps a response at 1,000 rows, which made long chains look truncated. `verify` now returns up to 10,000 entries, and beyond that answers `413 chain_too_long`.
+
+**Not changed, and why:**
+
+- **Public reads of items, devices, and the ledger stay.** Narrowing them would change the Phase 1 design.
+- **Kept:** the self-test signs its probe under the scan domain tag. The signature never leaves the function, and that tag is what lets core's strict verifier check it.
+- **Kept:** core's library exports that only core itself uses.
+- **Left for Phase 8 or later:** rate limiting, CORS restricted to the app's origin, admin MFA, recording who submitted rejected scans, and a sweep for failed anomaly checks.

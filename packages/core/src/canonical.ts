@@ -9,6 +9,25 @@
 //
 // Anything outside the subset throws instead of being silently re-encoded.
 
+/**
+ * True unless the string has a lone surrogate. Same result as ES2024's
+ * String.prototype.isWellFormed, which some still-supported browsers (Safari
+ * before 16.4) lack; without it every entry would fail to encode there.
+ */
+function isWellFormed(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const unit = value.charCodeAt(i);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      i++;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export type JsonPrimitive = null | boolean | number | string;
 export type JsonValue = JsonPrimitive | JsonValue[] | JsonObject;
 export interface JsonObject {
@@ -48,7 +67,7 @@ function encode(value: unknown, path: string, depth: number): string {
       return Object.is(value, -0) ? '0' : String(value);
 
     case 'string':
-      if (!value.isWellFormed()) throw new CanonicalJsonError('string has a lone surrogate', path);
+      if (!isWellFormed(value)) throw new CanonicalJsonError('string has a lone surrogate', path);
       if (value.includes('\u0000')) throw new CanonicalJsonError('string contains U+0000', path);
       // JSON.stringify escapes exactly what JCS escapes for well-formed strings.
       return JSON.stringify(value);

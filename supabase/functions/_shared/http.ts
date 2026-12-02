@@ -17,7 +17,7 @@ export class ApiError extends Error {
   }
 }
 
-export const CORS_HEADERS: Record<string, string> = {
+const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -34,7 +34,7 @@ export function json(
   });
 }
 
-export function errorResponse(error: ApiError): Response {
+function errorResponse(error: ApiError): Response {
   const body = {
     error: {
       code: error.code,
@@ -81,17 +81,36 @@ export async function readJsonObject(
   req: Request,
   maxBytes = 16_384,
 ): Promise<Record<string, unknown>> {
-  const declared = Number(req.headers.get('content-length') ?? '0');
-  if (declared > maxBytes) {
-    throw new ApiError(413, 'payload_too_large', `Request body must be at most ${maxBytes} bytes.`);
+  const tooLarge = () =>
+    new ApiError(413, 'payload_too_large', `Request body must be at most ${maxBytes} bytes.`);
+  if (Number(req.headers.get('content-length') ?? '0') > maxBytes) throw tooLarge();
+
+  // Read at most maxBytes + 1, whatever Content-Length claims (or if it's absent).
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  if (req.body) {
+    const reader = req.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw tooLarge();
+      }
+      chunks.push(value);
+    }
   }
-  const text = await req.text();
-  if (new TextEncoder().encode(text).length > maxBytes) {
-    throw new ApiError(413, 'payload_too_large', `Request body must be at most ${maxBytes} bytes.`);
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
   }
+
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
     throw new ApiError(400, 'invalid_json', 'Request body is not valid JSON.');
   }

@@ -383,17 +383,23 @@ Deno.test('Edge Functions against local Supabase', async (t) => {
   await t.step(
     'anomalies: listed publicly by verify, reviewed and resolved by admins',
     async () => {
-      const inserted = await rest('/anomalies', local.secret, {
+      // Through record_anomalies, the only path anomalies are written by.
+      const inserted = await rest('/rpc/record_anomalies', local.secret, {
         method: 'POST',
         body: {
-          item_id: items.A.id,
-          ledger_entry_id: recorded[1].id,
-          rule: 'integration_test',
-          severity: 'high',
-          details: { run },
+          p_findings: [
+            {
+              item_id: items.A.id,
+              ledger_entry_id: recorded[1].id,
+              rule: 'integration_test',
+              severity: 'high',
+              details: { run },
+              dedupe_key: null,
+            },
+          ],
         },
       });
-      assert.equal(inserted.status, 201, JSON.stringify(inserted.body));
+      assert.equal(inserted.status, 200, JSON.stringify(inserted.body));
       const anomalyId = inserted.body[0].id;
 
       // Item A also has the signature_mismatch logged by the bad-signature step.

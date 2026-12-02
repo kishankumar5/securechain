@@ -87,3 +87,21 @@ describe('helpers', () => {
     expect(isServerSideKey('sb_publishable_abc')).toBe(false);
   });
 });
+
+describe('assertLocalDatabase (tamper-db guard)', () => {
+  it('allows only a local postgres URL that names no other host', async () => {
+    const { assertLocalDatabase, TamperRefused } = await import('../src/tamper.ts');
+    expect(() =>
+      assertLocalDatabase('postgresql://postgres:postgres@127.0.0.1:54322/postgres'),
+    ).not.toThrow();
+    for (const url of [
+      'postgresql://u:p@db.abc.supabase.co:5432/postgres',
+      'postgresql://u:p@127.0.0.1:54322/postgres?host=db.abc.supabase.co',
+      'postgresql://u:p@localhost/postgres?hostaddr=10.0.0.5',
+      'http://127.0.0.1:54322/postgres',
+      'not a url',
+    ]) {
+      expect(() => assertLocalDatabase(url), url).toThrow(TamperRefused);
+    }
+  });
+});

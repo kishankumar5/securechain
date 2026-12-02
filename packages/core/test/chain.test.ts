@@ -260,3 +260,34 @@ describe('verifyChain catches tampering', () => {
     );
   });
 });
+
+describe('verifyChain fails closed on unreadable times', () => {
+  it('reports a negative receive time as malformed instead of throwing', () => {
+    const chain = makeChain(2);
+    const entries = clone(chain.entries);
+    entries[1]!.created_at_ms = -5;
+    const result = verifyChain(entries, { item: chain.item, devices: chain.devices });
+    expect(result.ok).toBe(false);
+    expect(codesAt(result, 1)).toContain('malformed_entry');
+  });
+
+  it('treats an unparseable revocation time as revoked', () => {
+    const chain = makeChain(3);
+    const devices = clone(chain.devices);
+    devices[0]!.revoked_at_ms = Number.NaN; // e.g. Date.parse of a garbled revoked_at
+    const result = verifyChain(chain.entries, { item: chain.item, devices });
+    expect(codesAt(result, 0)).toContain('device_revoked');
+    expect(codesAt(result, 1)).not.toContain('device_revoked');
+  });
+
+  it('still accepts entries recorded just before revocation', () => {
+    const chain = makeChain(1);
+    const devices = clone(chain.devices);
+    devices[0]!.revoked_at_ms = chain.entries[0]!.created_at_ms + 1;
+    expect(verifyChain(chain.entries, { item: chain.item, devices }).ok).toBe(true);
+    devices[0]!.revoked_at_ms = chain.entries[0]!.created_at_ms;
+    expect(codesAt(verifyChain(chain.entries, { item: chain.item, devices }), 0)).toContain(
+      'device_revoked',
+    );
+  });
+});

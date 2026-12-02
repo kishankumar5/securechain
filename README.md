@@ -141,13 +141,21 @@ The report shows the p50 and p95 latency of each scan round trip, and the end-to
 
 Use `--devices` and `--items` to change the mix.
 
+To measure the non-functional requirements and get a pass or fail for each, run:
+
+```bash
+npm run sim -- nfr
+```
+
+It checks scan latency, 50 concurrent devices, duplicate rejection, and public verify. `docs/TEST_REPORT.md` has the latest results.
+
 ### 8. Clean up
 
 ```bash
 npm run db:reset
 ```
 
-The reset removes the simulator's devices from the database. The next `setup` notices and registers a fresh route.
+The reset removes the simulator's devices from the database. The next `setup` notices and registers a fresh route. To list the key files left behind for devices that no longer exist, run `npm run sim -- prune`; add `--yes` to delete them.
 
 ### Pointing the simulator elsewhere
 

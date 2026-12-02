@@ -7,7 +7,15 @@
 // server; it holds no secrets. Private keys never leave this directory.
 
 import { createPrivateKey } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { hexToBytes, publicKeyFromSecretKey, UUID_RE } from '@securechain/core';
 
@@ -76,6 +84,21 @@ export class Keystore {
 
   private ensureDir(): void {
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    // mkdirSync ignores mode for a directory that already exists.
+    chmodSync(this.dir, 0o700);
+  }
+
+  /** Device ids of every key file in the keystore. */
+  listKeyIds(): string[] {
+    if (!existsSync(this.dir)) return [];
+    return readdirSync(this.dir)
+      .filter((f) => f.endsWith('.pem'))
+      .map((f) => f.slice(0, -4))
+      .filter((id) => UUID_RE.test(id));
+  }
+
+  deleteKey(deviceId: string): void {
+    rmSync(this.keyPath(deviceId), { force: true });
   }
 
   readIndex(): KeystoreIndex | null {

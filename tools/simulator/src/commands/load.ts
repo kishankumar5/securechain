@@ -27,6 +27,8 @@ import {
 export interface LoadOptions {
   devices?: number;
   items?: number;
+  /** Scans per device (default: one per item). Each round every device takes a different item. */
+  rounds?: number;
   /** POSTs allowed per scan, counting re-signs after stale_head. */
   maxAttempts?: number;
   log?: Log;
@@ -75,7 +77,7 @@ async function mapLimit<T, R>(
 }
 
 /** Reuses load devices from the keystore if they're still registered; registers the rest. */
-async function loadDevices(cfg: SimConfig, count: number, log: Log): Promise<SimDevice[]> {
+export async function loadDevices(cfg: SimConfig, count: number, log: Log): Promise<SimDevice[]> {
   const keystore = new Keystore(cfg.keystoreDir);
   const index = keystore.readIndex();
   const sameServer = index?.server === cfg.url;
@@ -165,11 +167,15 @@ export async function load(cfg: SimConfig, options: LoadOptions = {}): Promise<L
   const deviceCount = options.devices ?? 50;
   const itemCount = options.items ?? 5;
   const maxAttempts = options.maxAttempts ?? 60;
+  const rounds = options.rounds ?? itemCount;
   if (!Number.isSafeInteger(deviceCount) || deviceCount < 1 || deviceCount > 500) {
     throw new RangeError('--devices must be between 1 and 500.');
   }
   if (!Number.isSafeInteger(itemCount) || itemCount < 1 || itemCount > 100) {
     throw new RangeError('--items must be between 1 and 100.');
+  }
+  if (!Number.isSafeInteger(rounds) || rounds < 1 || rounds > itemCount) {
+    throw new RangeError('--rounds must be between 1 and the number of items.');
   }
 
   heading(log, `Load test: ${deviceCount} devices × ${itemCount} items, all at once`);
@@ -193,7 +199,11 @@ export async function load(cfg: SimConfig, options: LoadOptions = {}): Promise<L
       `register ${tag}`,
     ),
   );
-  log(color.dim(`  items ${tags[0]} … ${tags.at(-1)}; every device scans every item once`));
+  log(
+    color.dim(
+      `  items ${tags[0]} … ${tags.at(-1)}; ${rounds === itemCount ? 'every device scans every item once' : `each device scans ${rounds} different items`}`,
+    ),
+  );
 
   const accepted = new Map(tags.map((t) => [t, 0]));
   const scanMs: number[] = [];
@@ -206,7 +216,7 @@ export async function load(cfg: SimConfig, options: LoadOptions = {}): Promise<L
   const started = performance.now();
   await Promise.all(
     devices.map(async (device, d) => {
-      for (let r = 0; r < tags.length; r++) {
+      for (let r = 0; r < rounds; r++) {
         const tag = tags[(d + r) % tags.length]!;
         const t0 = performance.now();
         try {
@@ -256,7 +266,7 @@ export async function load(cfg: SimConfig, options: LoadOptions = {}): Promise<L
   const racers = Math.ceil(deviceCount / itemCount);
 
   log();
-  log(`  scans accepted     ${color.bold(String(total))} of ${deviceCount * itemCount}`);
+  log(`  scans accepted     ${color.bold(String(total))} of ${deviceCount * rounds}`);
   log(
     `  throughput         ${(total / (wallMs / 1000)).toFixed(1)} scans/s over ${(wallMs / 1000).toFixed(1)} s`,
   );

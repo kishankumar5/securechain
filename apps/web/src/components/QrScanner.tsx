@@ -88,7 +88,11 @@ function Viewfinder({ onResult }: { onResult: (tag: string) => void }) {
         return;
       }
       const video = videoRef.current;
-      if (stopped || !video) return;
+      if (stopped || !video) {
+        // Closed while the permission prompt was open: release the camera now.
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       video.srcObject = stream;
       await video.play().catch(() => undefined);
       const detect = await createDetector();

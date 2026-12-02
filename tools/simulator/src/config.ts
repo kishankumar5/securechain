@@ -9,8 +9,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-export const DEFAULT_KEYSTORE_DIR = fileURLToPath(new URL('../.keys/', import.meta.url));
+const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const DEFAULT_KEYSTORE_DIR = fileURLToPath(new URL('../.keys/', import.meta.url));
 
 export class ConfigError extends Error {
   override name = 'ConfigError';

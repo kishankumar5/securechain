@@ -100,7 +100,7 @@ export function Layout() {
             <strong>SecureChain</strong> · a hash-chained custody ledger
           </span>
           <span className="muted">
-            Every record is re-verified in your browser. Nothing is taken on trust.
+            Every record is re-verified in your browser, not taken on the server’s word.
           </span>
         </div>
       </footer>

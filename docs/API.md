@@ -8,6 +8,8 @@ Every function answers CORS preflight (`OPTIONS` → 204). All bodies are JSON. 
 
 Send the user's Supabase access token as `Authorization: Bearer <token>`. Each function checks the token with Supabase Auth and loads the caller's role from `profiles`. `verify_jwt` is off in `config.toml` because the functions do this themselves.
 
+Self-signup is off (`enable_signup = false`). Admins create accounts; a new account is an operator, and an operator can only scan from devices an admin has assigned to them.
+
 | Function          | Who                    |
 | ----------------- | ---------------------- |
 | `scan`            | signed-in **operator** |
@@ -40,7 +42,7 @@ Every error has the same shape:
 | 404    | `unknown_device`, `unknown_tag`, `item_not_found`, `anomaly_not_found`, `not_found`, `route_not_found`                                 |
 | 405    | `method_not_allowed` (with an `Allow` header)                                                                                          |
 | 409    | `stale_head`, `nonce_reused`, `duplicate_scan`, `device_exists`, `tag_exists`, `anomaly_already_resolved`                              |
-| 413    | `payload_too_large` (bodies are limited to 16 KiB)                                                                                     |
+| 413    | `payload_too_large` (bodies are limited to 16 KiB, counted while reading), `chain_too_long` (verify: more than 10,000 entries)         |
 | 422    | `invalid_signature`, `timestamp_out_of_range`                                                                                          |
 | 500    | `internal_error` (details are logged server-side, never returned)                                                                      |
 
@@ -77,13 +79,14 @@ Checks run in this order:
 
 1. operator role
 2. device known and active
-3. tag known
-4. Ed25519 signature. On a mismatch the attempt is logged as a `signature_mismatch` anomaly (and the item is flagged) before the `422 invalid_signature`.
-5. exact replay
-6. nonce reuse
-7. clock window
-8. `append_ledger_entry`: operator assigned to the device, head, 60 s window
-9. anomaly rules (below)
+3. the caller is assigned to the device (`403 scan_not_permitted` otherwise, before anything is logged)
+4. tag known
+5. Ed25519 signature. On a mismatch the attempt is logged as a `signature_mismatch` anomaly (and the item is flagged) before the `422 invalid_signature`.
+6. exact replay
+7. nonce reuse
+8. clock window
+9. `append_ledger_entry`: the assignment again (inside the transaction), head, 60 s window
+10. anomaly rules (below)
 
 On success:
 
@@ -136,6 +139,8 @@ Public. Returns everything needed to verify an item independently:
 
 The server computes `integrity` with `verifyChain`. It's a convenience, not a guarantee: verifiers should recompute it from `entries` and `devices`. Operator identity is never included.
 
+All entries are returned, paged past PostgREST's row limit. An item with more than 10,000 entries gets `413 chain_too_long`.
+
 ## `POST /register-device` (admin)
 
 ```json
@@ -174,3 +179,13 @@ Returns `200 { anomalies: [...] }`: open anomalies, newest first. Each one inclu
 ```
 
 Returns `200 { anomaly }`, with `resolved_by` and `resolved_at` set by the database. A second resolve gets `409 anomaly_already_resolved`.
+
+## Input rules
+
+These apply to every function:
+
+- Bodies must be JSON objects with only the listed keys.
+- Integers (`seq`, `sequence_order`) must be between 1 and 2,147,483,647, the range of the Postgres columns.
+- Text shown on the public record (`name`, `location`, `description`) may not contain control characters or Unicode text-direction overrides. Resolution notes may contain line breaks and tabs.
+- Once a device has recorded a scan, its `location`, coordinates, and `sequence_order` are fixed (`SC405` through the Data API); register a new device instead. Its `name` can still change.
+- `items.status` can't be set directly by any role. It's derived from the item's open anomalies.

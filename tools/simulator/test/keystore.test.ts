@@ -1,5 +1,5 @@
 import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -78,6 +78,16 @@ describe('Keystore', () => {
     expect(statSync(path.join(keystore.dir, `${DEVICE}.pem`)).mode & 0o777).toBe(0o600);
     expect(statSync(keystore.dir).mode & 0o777).toBe(0o700);
     expect(bytesToHex(keystore.loadKey(DEVICE))).toBe(bytesToHex(secretKey));
+  });
+
+  it('tightens an existing keystore directory to 0700 and lists and deletes keys', () => {
+    const keystore = fresh();
+    mkdirSync(keystore.dir, { mode: 0o755 });
+    keystore.saveKey(DEVICE, generateKeyPair().secretKey);
+    expect(statSync(keystore.dir).mode & 0o777).toBe(0o700);
+    expect(keystore.listKeyIds()).toEqual([DEVICE]);
+    keystore.deleteKey(DEVICE);
+    expect(keystore.listKeyIds()).toEqual([]);
   });
 
   it('never overwrites an existing key', () => {

@@ -3,7 +3,7 @@
 
 import type { JsonObject } from '@securechain/core';
 import { formatDuration, shortId } from './format.ts';
-import type { Anomaly, DeviceNames, Severity } from './types.ts';
+import type { Anomaly, DeviceNames } from './types.ts';
 
 export interface AnomalyText {
   title: string;
@@ -100,13 +100,6 @@ export function describeAnomaly(
       };
   }
 }
-
-export const SEVERITY_LABEL: Record<Severity, string> = {
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
-  critical: 'Critical',
-};
 
 /** Device ids an anomaly mentions, so pages can look up their names. */
 export function anomalyDeviceIds(anomaly: Pick<Anomaly, 'details'>): string[] {

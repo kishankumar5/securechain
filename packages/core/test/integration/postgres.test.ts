@@ -36,6 +36,22 @@ const service = {
 };
 const anon = { apikey: publishableKey };
 
+/** Signs in as the seed admin: setup writes go through RLS like the real app's do. */
+async function adminHeaders(): Promise<Record<string, string>> {
+  const response = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: { apikey: publishableKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'admin@example.com', password: 'local-dev-admin' }),
+  });
+  const { access_token } = (await response.json()) as { access_token: string };
+  return {
+    apikey: publishableKey,
+    Authorization: `Bearer ${access_token}`,
+    'Content-Type': 'application/json',
+    Prefer: 'return=representation',
+  };
+}
+
 async function api<T>(
   path: string,
   init: { headers: Record<string, string>; method?: string; body?: unknown },
@@ -92,8 +108,10 @@ const deviceIds: string[] = [];
 const items: Record<'main' | 'nonce' | 'forged', ItemRow> = {} as never;
 
 beforeAll(async () => {
+  // The service role only ever appends (through the RPC); it can't write these tables.
+  const admin = await adminHeaders();
   const devices = await api<{ id: string }[]>('/devices', {
-    headers: service,
+    headers: admin,
     method: 'POST',
     body: keys.map((k, i) => ({
       name: `Integration ${run} #${i + 1}`,
@@ -106,14 +124,14 @@ beforeAll(async () => {
   deviceIds.push(...devices.body.map((d) => d.id));
 
   const assigned = await api('/device_assignments', {
-    headers: service,
+    headers: admin,
     method: 'POST',
     body: deviceIds.map((device_id) => ({ device_id, operator_id: SEED_OPERATOR })),
   });
   expect(assigned.status).toBe(201);
 
   const created = await api<ItemRow[]>('/items', {
-    headers: service,
+    headers: admin,
     method: 'POST',
     body: ['main', 'nonce', 'forged'].map((name) => ({
       tag_id: `ITEST-${run}-${name.toUpperCase()}`,

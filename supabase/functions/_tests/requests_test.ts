@@ -264,3 +264,66 @@ Deno.test('serve() returns the shared error shape and hides unexpected errors', 
   );
   assert.equal(preflight.status, 204);
 });
+
+Deno.test('integers fit the 32-bit columns they are stored in', () => {
+  assertApiError(() => parseScanRequest({ ...scanBody(), seq: 2 ** 31 }), 400, 'invalid_request');
+  assertApiError(
+    () => parseDeviceRegistration({ ...device(), sequence_order: 2 ** 31 }),
+    400,
+    'invalid_request',
+  );
+  assert.equal(
+    parseDeviceRegistration({ ...device(), sequence_order: 2 ** 31 - 1 }).sequence_order,
+    2 ** 31 - 1,
+  );
+});
+
+Deno.test('public text refuses control and text-direction characters', () => {
+  for (const bad of ['Dock\u0000 1', 'Dock\n1', 'Dock\u0085', 'Rotterdam‮', '⁦Boston⁩']) {
+    assertApiError(
+      () => parseDeviceRegistration({ ...device(), location: bad }),
+      400,
+      'invalid_request',
+    );
+  }
+  assertApiError(
+    () => parseItemRegistration({ tag_id: 'TAG-1', description: 'a\u0007b' }),
+    400,
+    'invalid_request',
+  );
+  // Ordinary non-ASCII text is fine.
+  assert.equal(
+    parseDeviceRegistration({ ...device(), location: 'Zürich, CH · 東京' }).location,
+    'Zürich, CH · 東京',
+  );
+  // Resolution notes may span lines, but still can't carry direction overrides.
+  assert.deepEqual(parseResolveRequest({ note: 'Line one\nLine two\tok' }), {
+    note: 'Line one\nLine two\tok',
+  });
+  assertApiError(() => parseResolveRequest({ note: 'ok‮' }), 400, 'invalid_request');
+});
+
+Deno.test('readJsonObject limits the body it reads, whatever Content-Length says', async () => {
+  // A streamed body has no Content-Length, so the limit must hold while reading.
+  const streamed = (chunks: string[]) =>
+    new Request('http://localhost/x', {
+      method: 'POST',
+      body: new ReadableStream({
+        start(controller) {
+          for (const c of chunks) controller.enqueue(new TextEncoder().encode(c));
+          controller.close();
+        },
+      }),
+    });
+  await assert.rejects(
+    readJsonObject(streamed(['{"a":"', 'x'.repeat(60), '"}']), 50),
+    (e: ApiError) => e.status === 413,
+  );
+  assert.deepEqual(await readJsonObject(streamed(['{"a":', '1}'])), { a: 1 });
+  // Invalid UTF-8 is a bad request, not silently replaced.
+  const invalidUtf8 = new Request('http://localhost/x', {
+    method: 'POST',
+    body: new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]),
+  });
+  await assert.rejects(readJsonObject(invalidUtf8), (e: ApiError) => e.code === 'invalid_json');
+});

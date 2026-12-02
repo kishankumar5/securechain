@@ -1,7 +1,7 @@
 // Reads and writes through Supabase (RLS applies) and the admin Edge Functions.
 
 import { byteaToHex } from '@securechain/core';
-import { ApiError, callFunction, fromPostgrest } from './api.ts';
+import { callFunction, fromPostgrest } from './api.ts';
 import { accessToken, supabase } from './supabase.ts';
 import type { Anomaly, CustodyRecord, Device, Item, Role } from './types.ts';
 
@@ -10,8 +10,10 @@ const DEVICE_COLUMNS =
 const ITEM_COLUMNS =
   'id, tag_id, description, genesis_hash, current_head_hash, current_seq, status, created_at';
 
-type DeviceRow = Device; // public_key arrives as a "\x…" bytea string
-type ItemRow = Item; // genesis_hash and current_head_hash arrive as bytea strings
+/** A devices row as PostgREST returns it: public_key is a "\x…" bytea string, not hex. */
+type DeviceRow = Device;
+/** An items row as PostgREST returns it: the hashes are "\x…" bytea strings, not hex. */
+type ItemRow = Item;
 
 function deviceFromRow(row: DeviceRow): Device {
   return { ...row, public_key: byteaToHex(row.public_key) };
@@ -210,5 +212,3 @@ export async function resolveAnomaly(id: string, note: string): Promise<Anomaly>
   );
   return data.anomaly;
 }
-
-export { ApiError };

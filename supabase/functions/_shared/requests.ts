@@ -15,16 +15,35 @@ function invalid(message: string, code = 'invalid_request'): never {
   throw new ApiError(400, code, message);
 }
 
-function text(value: unknown, field: string, max: number): string {
+// Control characters and text-direction overrides would let text shown on the
+// public record be garbled or visually spoofed. Multi-line text keeps \n and \t.
+// deno-lint-ignore no-control-regex -- matching control characters is the point
+const CONTROL_OR_BIDI = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+// deno-lint-ignore no-control-regex
+const CONTROL_OR_BIDI_MULTILINE =
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+
+function text(
+  value: unknown,
+  field: string,
+  max: number,
+  options: { multiline?: boolean } = {},
+): string {
   if (typeof value !== 'string' || value.trim().length === 0 || value.length > max) {
     invalid(`${field} must be a non-empty string of at most ${max} characters.`);
+  }
+  if ((options.multiline ? CONTROL_OR_BIDI_MULTILINE : CONTROL_OR_BIDI).test(value)) {
+    invalid(`${field} must not contain control or text-direction characters.`);
   }
   return value.trim();
 }
 
+/** Postgres integer columns (seq, sequence_order) are 32-bit. */
+export const INT4_MAX = 2_147_483_647;
+
 function positiveInt(value: unknown, field: string): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
-    invalid(`${field} must be a positive integer.`);
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > INT4_MAX) {
+    invalid(`${field} must be an integer from 1 to ${INT4_MAX}.`);
   }
   return value;
 }
@@ -171,7 +190,7 @@ export function parseItemRegistration(body: Record<string, unknown>): ItemRegist
 export function parseResolveRequest(body: Record<string, unknown>): { note: string | null } {
   assertOnlyKeys(body, ['note']);
   if (body.note === undefined || body.note === null) return { note: null };
-  return { note: text(body.note, 'note', 1000) };
+  return { note: text(body.note, 'note', 1000, { multiline: true }) };
 }
 
 export function parseUuid(value: string | undefined, field: string): string {

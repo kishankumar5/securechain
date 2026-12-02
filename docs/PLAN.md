@@ -89,15 +89,17 @@ Every phase ends with passing tests and a conventional commit.
 - Measured locally: 250 of 250 scans accepted, zero forks, and a p95 scan round trip of 80–310 ms (target: 2 s). End to end, including waiting for a turn on a chain about 10 devices are racing for, p95 is 2–3 s.
 - The draft plan's revoked-device and racing-devices scenarios: a revoked device is covered by the Phase 3 integration tests, and racing is what `load` does.
 
-### 7. Testing and hardening
+### 7. Testing and hardening ✅
 
-- Playwright end-to-end tests for the verifier and admin flows.
-- RLS and privilege-escalation tests.
-- Scan a printed QR label with a real phone camera, over HTTPS.
-- Database-tamper test: edit a row directly and confirm both the verifier and the sweep catch it.
-- Concurrent-scan test.
-- GitHub Actions CI.
-- Security review pass, then write the threat model and known limits in `docs/SECURITY.md`.
+- A strict review of the whole codebase, run as the owner's spec asked. Two independent reviewers covered the database and Edge Functions, and the web app, core library, and simulator. Every finding was checked against the code before anything changed.
+- 24 findings fixed (3 high, 6 medium, 15 low), each with a test where one is possible. The highest:
+  - an unassigned operator could flag any item;
+  - device locations could be edited after scans, rewriting public provenance;
+  - a revocation race could mark a legitimate chain broken for good.
+- Non-functional requirements measured with `npm run sim -- nfr`: scan under 2 s, 50 concurrent devices, 100% duplicate rejection in the 60 s window, and public verify with no sign-in. All pass.
+- Dead code removed. No TODOs. Lint and typecheck pass. Attribution audited across every file and commit.
+- Everything is in `docs/TEST_REPORT.md`, including what wasn't fixed and why.
+- Not done: Playwright end-to-end tests, GitHub Actions CI, and a live phone-camera scan (that needs HTTPS, so it fits with Phase 8).
 
 ### 8. Deploy
 
