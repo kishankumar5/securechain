@@ -293,3 +293,26 @@ It now resends the identical body in these cases:
 - 546, the hosted runtime's resource-limit status.
 
 Resending is safe: if the first attempt committed, the exact-replay check returns the original entry. The function's own `internal_error` is still not retried, so real server faults keep surfacing. The `nfr` check lines now say what actually happened, including error codes, rather than fixed text.
+
+## 2026-12-08 (Phase 8, backend deployed)
+
+**Production Auth settings live in `config.toml` under `[remotes.production]`.** Pushing the plain local config would have switched off email confirmation and two-step login (TOTP) on the hosted project, along with other local-only conveniences. The overrides keep the hosted values everywhere, and `supabase config push` changed only two things: self-signup is off and passwords need 12 characters. `site_url` stays as the hosted default until the web app's domain is final.
+
+**What was pushed, and what wasn't.**
+
+- **Pushed:** the 7 migrations and the 5 Edge Functions.
+- **Never pushed:** `seed.sql` and its local test accounts. The live project starts with no users, devices, or items.
+- **Verified on the live project:**
+  - Every function answers in the API's error format.
+  - `verify` reads the database with no sign-in.
+  - Anonymous callers can read only items, ledger entries, and devices.
+  - Anonymous callers get `permission denied` on every other table and on both ledger functions.
+
+**The web app's security headers live in `vercel.json`.**
+
+- **CSP:** self only, plus the Supabase project for API calls.
+- **Framing:** none allowed.
+- **HTTPS:** enforced through HSTS.
+- **Camera:** only for this site, for QR scans.
+
+The policy was tested by serving the production build locally with the same headers. Every page worked, and nothing was blocked.
