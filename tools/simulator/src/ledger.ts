@@ -133,7 +133,21 @@ export interface ScanOutcome extends HttpResult {
   requestMs: number[];
 }
 
-const TRANSIENT = new Set([502, 503, 504]);
+// Gateway and runtime failures, including 546, the edge runtime's "worker
+// resource limit" status on hosted Supabase.
+const TRANSIENT_STATUSES = new Set([502, 503, 504, 546]);
+
+/**
+ * A failure of the platform rather than an answer from the scan function:
+ * a gateway or resource-limit status, or any 5xx without the function's
+ * `{ error: { code } }` body. The local edge runtime, for example, answers
+ * 500 with its own body when a request reaches a worker it just retired.
+ * The scan function's own 500 (`internal_error`) is not retried.
+ */
+export function isTransientFailure(res: Pick<HttpResult, 'status' | 'body'>): boolean {
+  if (TRANSIENT_STATUSES.has(res.status)) return true;
+  return res.status >= 500 && typeof res.body?.error?.code !== 'string';
+}
 
 /** Full-jitter exponential backoff: 0..min(cap, base * 2^n) ms. */
 export function backoffMs(retry: number, baseMs = 10, capMs = 250): number {
@@ -145,8 +159,8 @@ export function backoffMs(retry: number, baseMs = 10, capMs = 250): number {
  *
  * - On `stale_head` (another scan landed first) it re-signs against the head
  *   the server reports, after a short jittered backoff.
- * - On a transient failure (502/503/504 or a dropped connection) it resends
- *   the identical body. If the first attempt did commit, the server's exact
+ * - On a transient failure (see isTransientFailure, or a dropped connection)
+ *   it resends the identical body. If the first attempt did commit, the server's exact
  *   replay check answers with the original entry, so nothing is recorded twice.
  */
 export async function submitScan(
@@ -193,7 +207,7 @@ export async function submitScan(
     });
     if (attempt >= maxAttempts) return outcome();
 
-    if (TRANSIENT.has(res.status)) {
+    if (isTransientFailure(res)) {
       transientRetries++;
       await sleep(100 * transientRetries);
       continue; // same body

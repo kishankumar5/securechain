@@ -28,6 +28,14 @@ export interface Requirement {
   evidence: string[];
 }
 
+/** "no errors", or the failure codes with counts. */
+function errorSummary(errors: Record<string, number>): string {
+  const entries = Object.entries(errors);
+  return entries.length === 0
+    ? 'no errors'
+    : `errors: ${entries.map(([code, n]) => `${code} ×${n}`).join(', ')}`;
+}
+
 function latencyLine(label: string, report: LoadReport): string {
   const r = report.requestLatency;
   const s = report.scanLatency;
@@ -73,7 +81,7 @@ async function concurrency(cfg: SimConfig, baseline: LoadReport, log: Log): Prom
     check(
       log,
       spread.accepted === 200 && Object.keys(spread.errors).length === 0,
-      `separate items: ${spread.accepted} of 200 accepted, no errors`,
+      `separate items: ${spread.accepted} of 200 accepted, ${errorSummary(spread.errors)}`,
     ),
     check(
       log,
@@ -83,7 +91,7 @@ async function concurrency(cfg: SimConfig, baseline: LoadReport, log: Log): Prom
     check(
       log,
       racing.accepted === 250 && Object.keys(racing.errors).length === 0,
-      `racing: ${racing.accepted} of 250 accepted, no errors`,
+      `racing: ${racing.accepted} of 250 accepted, ${errorSummary(racing.errors)}`,
     ),
     check(
       log,
@@ -93,7 +101,7 @@ async function concurrency(cfg: SimConfig, baseline: LoadReport, log: Log): Prom
     check(
       log,
       racing.forks === 0 && racing.chains.every((c) => c.verified),
-      'racing: zero forks, every chain contiguous and verified',
+      `racing: ${racing.forks} forks, ${racing.chains.filter((c) => c.verified).length} of ${racing.chains.length} chains contiguous and verified`,
     ),
   ];
   return {
@@ -269,13 +277,27 @@ async function publicVerify(cfg: SimConfig, log: Log): Promise<Requirement> {
       `verify works with no session (${withKey.status}) and the record recomputes`,
     ),
     check(log, bare.status === 200, `it works even with no headers at all (${bare.status})`),
-    check(log, !leaks, 'no operator identity in the public response'),
+    check(
+      log,
+      !leaks,
+      leaks
+        ? 'operator identity FOUND in the public response'
+        : 'no operator identity in the public response',
+    ),
     check(
       log,
       publicTables.every((rows) => Array.isArray(rows) && rows.length > 0),
-      'anonymous callers can read items, ledger_entries, and devices',
+      publicTables.every((rows) => Array.isArray(rows) && rows.length > 0)
+        ? 'anonymous callers can read items, ledger_entries, and devices'
+        : 'anonymous callers could NOT read every public table',
     ),
-    check(log, privateRows === 0, 'anonymous callers see nothing in the private tables'),
+    check(
+      log,
+      privateRows === 0,
+      privateRows === 0
+        ? 'anonymous callers see nothing in the private tables'
+        : `anonymous callers see rows in ${privateRows} private tables`,
+    ),
   ];
   return {
     id: 'public-verify',

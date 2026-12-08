@@ -282,3 +282,14 @@ The full review, with every finding and how it was handled, is in `docs/TEST_REP
 - **Kept:** the self-test signs its probe under the scan domain tag. The signature never leaves the function, and that tag is what lets core's strict verifier check it.
 - **Kept:** core's library exports that only core itself uses.
 - **Left for Phase 8 or later:** rate limiting, CORS restricted to the app's origin, admin MFA, recording who submitted rejected scans, and a sweep for failed anomaly checks.
+
+## 2026-12-06
+
+**The simulator also resends after a platform 5xx, not only 502, 503, and 504.** A full test run showed the local edge runtime answering one scan with its own 500 (`WorkerAlreadyRetired`: the request reached a worker it had just retired after a resource limit). The simulator counted that as a failed scan, so the 50-device check failed with 249 of 250 accepted.
+
+It now resends the identical body in these cases:
+
+- any 5xx whose body isn't the scan function's `{ error: { code } }` shape;
+- 546, the hosted runtime's resource-limit status.
+
+Resending is safe: if the first attempt committed, the exact-replay check returns the original entry. The function's own `internal_error` is still not retried, so real server faults keep surfacing. The `nfr` check lines now say what actually happened, including error codes, rather than fixed text.
