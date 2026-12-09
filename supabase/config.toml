@@ -454,12 +454,13 @@ import_map = "./functions/deno.json"
 # with these overrides, so local-only conveniences never reach production. They
 # keep the hosted project's own values (email confirmations, TOTP, rate limits,
 # pool sizes) and change only what production needs: no self-signup and
-# 12-character passwords. Update site_url once the web app's domain is final.
+# 12-character passwords. site_url is the deployed web app, which auth emails
+# (password resets, invitations) link back to.
 [remotes.production]
 project_id = "plamovprrpwfrmrvebwe"
 
 [remotes.production.auth]
-site_url = "http://localhost:3000"
+site_url = "https://securechain-ochre.vercel.app"
 additional_redirect_urls = []
 enable_signup = false
 minimum_password_length = 12
