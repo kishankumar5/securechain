@@ -1,0 +1,91 @@
+# Every check the project runs locally, on every push to main and every pull
+# request: format, lint, typecheck, unchanged test vectors, the web build, and
+# the full test suite against a local Supabase stack started in the runner.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Read-only token: CI checks out code and runs tests, nothing else.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint, typecheck, build, and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Actions are pinned to full commit SHAs (version in the comment).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.x
+
+      - name: Install
+        run: npm ci
+
+      - name: Format
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Formats never change in place (docs/FORMATS.md): regenerating the
+      # shared test vectors must leave them byte for byte the same.
+      - name: Test vectors are unchanged
+        run: |
+          npm run vectors
+          git diff --exit-code -- packages/core/test/vectors.json
+
+      - name: Build the web app
+        run: npm run build
+
+      - name: Start local Supabase
+        run: npm run db:start
+
+      # The edge runtime occasionally isn't serving after a cold start; give
+      # it a minute, then restart the stack once.
+      - name: Wait for the Edge Functions
+        run: |
+          ready() {
+            for _ in $(seq 1 30); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' \
+                'http://127.0.0.1:54321/functions/v1/verify?tag_id=TAG-0001' || true)
+              [ "$code" = 200 ] && return 0
+              sleep 2
+            done
+            return 1
+          }
+          ready && exit 0
+          echo "Edge Functions not serving yet; restarting the stack"
+          npm run functions:reload
+          ready
+
+      # Chrome for the browser tests is preinstalled on GitHub's Ubuntu runners.
+      - name: Test
+        run: npm test
+
+      - name: Supabase logs
+        if: failure()
+        run: |
+          docker ps -a --format '{{.Names}}  {{.Status}}' | grep supabase || true
+          docker logs --tail 80 supabase_edge_runtime_securechain 2>&1 || true
