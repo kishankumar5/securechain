@@ -19,8 +19,8 @@ function invalid(message: string, code = 'invalid_request'): never {
 // public record be garbled or visually spoofed. Multi-line text keeps \n and \t.
 // deno-lint-ignore no-control-regex -- matching control characters is the point
 const CONTROL_OR_BIDI = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
-// deno-lint-ignore no-control-regex
 const CONTROL_OR_BIDI_MULTILINE =
+  // deno-lint-ignore no-control-regex -- as above
   /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
 
 function text(
