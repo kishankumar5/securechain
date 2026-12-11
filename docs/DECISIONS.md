@@ -335,3 +335,21 @@ The policy was tested by serving the production build locally with the same head
 - the owner's admin sign-in.
 
 The in-app browser couldn't open external sites, so the live pages weren't clicked through by automation. The same build was tested under the same headers locally.
+
+## 2026-12-10 (CI)
+
+**One GitHub Actions job runs exactly what the project runs locally.** The steps are:
+
+- format, lint, and typecheck;
+- a check that regenerating the test vectors changes nothing;
+- the web build;
+- `npm test` against a local Supabase stack started in the runner.
+
+It runs on every push to `main` and every pull request.
+
+- **Permissions:** the token is read-only.
+- **Pinned actions:** each action is pinned to a full commit SHA, and none is a release under two weeks old (`setup-node` is v7.1.0, not the 8-day-old v7.2.0).
+- **No accounts or secrets:** the local stack's keys come from `supabase status` inside the runner.
+- **Cold-start guard:** if the edge runtime isn't serving after a cold start, the job restarts the stack once, which is the problem seen locally.
+
+**Checks are judged by exit code, never by reading their last line.** A rehearsal on a fresh clone caught a `deno lint` failure that had been passing unnoticed since Phase 7, because deno prints "Checked N files" either way. It's fixed, and the Phase 7 test report carries a correction.

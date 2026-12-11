@@ -2,6 +2,8 @@
 
 Phase 7 review, 2026-12-01: a strict review of the whole codebase, a security review, the non-functional requirements measured, dead code removed, and an attribution audit.
 
+> **Correction (2026-12-10).** The "lint clean" result below was wrong. From this review onward, `deno lint` failed on one file, `supabase/functions/_shared/requests.ts`: a lint exception had become separated from the regex it covered. The lint checks were read from the last line of output, which deno prints whether or not it found problems. Setting up CI showed the failure. It was fixed in commit `53f68f0`, the code's behaviour didn't change, and CI now judges every check by its exit code.
+
 ## Summary
 
 | Area                        | Result                                                                                    |

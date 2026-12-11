@@ -99,7 +99,8 @@ Every phase ends with passing tests and a conventional commit.
 - Non-functional requirements measured with `npm run sim -- nfr`: scan under 2 s, 50 concurrent devices, 100% duplicate rejection in the 60 s window, and public verify with no sign-in. All pass.
 - Dead code removed. No TODOs. Lint and typecheck pass. Attribution audited across every file and commit.
 - Everything is in `docs/TEST_REPORT.md`, including what wasn't fixed and why.
-- Not done: Playwright end-to-end tests, GitHub Actions CI, and a live phone-camera scan (that needs HTTPS, so it fits with Phase 8).
+- Not done: Playwright end-to-end tests, and a live phone-camera scan (that needs HTTPS, so it fits with Phase 8).
+- GitHub Actions CI was added after Phase 8 (`.github/workflows/ci.yml`). It runs every check and the full suite on each push and pull request.
 
 ### 8. Deploy ✅
 

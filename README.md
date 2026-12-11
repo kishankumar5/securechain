@@ -1,5 +1,7 @@
 # SecureChain
 
+[![CI](https://github.com/kishankumar5/securechain/actions/workflows/ci.yml/badge.svg)](https://github.com/kishankumar5/securechain/actions/workflows/ci.yml)
+
 Tamper-evident custody records for physical goods. Every time an item passes a checkpoint, a registered checkpoint device signs the scan with its Ed25519 key, and the scan is appended to that item's hash-chained custody ledger. Anyone can open an item's public record and check the whole history in their own browser: every signature, every hash, and every link back to the item's genesis anchor.
 
 There's no distributed ledger involved: it's one database, made append-only and tamper-evident by its hash chain.
@@ -51,6 +53,13 @@ Run every test suite (it needs the local stack):
 ```bash
 npm test
 ```
+
+GitHub Actions runs the same checks on every push to `main` and every pull request (`.github/workflows/ci.yml`):
+
+- format, lint, and typecheck;
+- a check that the shared test vectors are unchanged;
+- the web build;
+- the full test suite, against a local Supabase stack started inside CI.
 
 The local seed has two accounts, which work only against the local stack: `admin@example.com` / `local-dev-admin` and `operator@example.com` / `local-dev-operator`.
 
