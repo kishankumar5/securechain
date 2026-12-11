@@ -316,3 +316,22 @@ Resending is safe: if the first attempt committed, the exact-replay check return
 - **Camera:** only for this site, for QR scans.
 
 The policy was tested by serving the production build locally with the same headers. Every page worked, and nothing was blocked.
+
+## 2026-12-10 (Phase 8, web app deployed)
+
+**Vercel builds from the repository root.** Vercel's monorepo detection set the root directory to `apps/web`. From there, `npm run build -w apps/web` finds no workspace, and the repo-root `vercel.json` (with the security headers) doesn't apply. The project's Root Directory was cleared, and the README says to leave it at the root.
+
+**The production domain is public, and previews stay behind Vercel sign-in.** The verifier is for anyone. Per-deployment and team-scoped URLs keep Vercel's Deployment Protection.
+
+**Supabase's site URL is the deployed app**, so password-reset and invitation emails link to it. Like the other production settings, it lives in `[remotes.production]` in `config.toml`. After the push, `supabase config diff` shows no difference between the repo and the live project.
+
+**What was verified after the deploy:**
+
+- the security headers on the production domain;
+- SPA deep links, and 404 for missing assets;
+- a bundle built against the hosted project, with only the publishable key;
+- the backend accepting the site's cross-origin requests;
+- public verify working with no sign-in;
+- the owner's admin sign-in.
+
+The in-app browser couldn't open external sites, so the live pages weren't clicked through by automation. The same build was tested under the same headers locally.

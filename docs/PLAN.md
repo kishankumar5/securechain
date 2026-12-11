@@ -101,13 +101,24 @@ Every phase ends with passing tests and a conventional commit.
 - Everything is in `docs/TEST_REPORT.md`, including what wasn't fixed and why.
 - Not done: Playwright end-to-end tests, GitHub Actions CI, and a live phone-camera scan (that needs HTTPS, so it fits with Phase 8).
 
-### 8. Deploy
+### 8. Deploy ✅
 
-- Supabase cloud: push migrations (never the local seed), deploy functions, set secrets. Decide whether to turn off open signups so admins invite operators.
-- Vercel: deploy `apps/web` with its env vars and security headers (a Content-Security-Policy allowing only the Supabase origin).
-- Seed demo data with the simulator.
-- This phase needs your Supabase and Vercel accounts, so I'll ask before starting it.
-- Optional: regularly publish a digest of all chain heads somewhere outside the database. This makes a full chain rewrite or a truncated tail detectable even by someone with direct database access.
+- Live at https://securechain-ochre.vercel.app, backed by the hosted Supabase project `plamovprrpwfrmrvebwe`. The README's "Deployment" section has the repeatable steps.
+- **Supabase:**
+  - The 7 migrations and 5 Edge Functions are pushed. The local seed never went up.
+  - Auth: self-signup is off, passwords need 12 characters, and the site URL is the web app. All of this is managed from `[remotes.production]` in `config.toml`, so the live settings show zero drift from the repo.
+- **Vercel:** builds from the repo root. `vercel.json` carries the build settings, SPA routing, and the security headers (CSP, HSTS, deny-framing, nosniff, camera for this site only). The production domain is public; previews stay behind Vercel sign-in.
+- **Verified on the live project:**
+  - every function answers in the API's error format;
+  - public verify works without signing in;
+  - anonymous callers get `permission denied` on private tables and on the ledger functions;
+  - the bundle carries only the publishable key;
+  - the owner's admin account signs in.
+- **Not done:**
+  - **Demo data on production:** it's the owner's call, since the simulator writes real records.
+  - **Published head digest:** the optional external digest of chain heads.
+  - **Phase 7 recommendations:** limiting CORS to the site's origin, rate limiting, and requiring two-step login for admins.
+- Now that the site is on HTTPS, a printed QR label can finally be scanned with a real phone camera.
 
 ## Settled design choices
 

@@ -4,6 +4,8 @@ Tamper-evident custody records for physical goods. Every time an item passes a c
 
 There's no distributed ledger involved: it's one database, made append-only and tamper-evident by its hash chain.
 
+Live: **https://securechain-ochre.vercel.app**. Search a tag to verify its custody record.
+
 ## How it works
 
 - **Devices sign.** Each checkpoint device holds an Ed25519 private key that never leaves it; only the public key is registered.
@@ -51,6 +53,80 @@ npm test
 ```
 
 The local seed has two accounts, which work only against the local stack: `admin@example.com` / `local-dev-admin` and `operator@example.com` / `local-dev-operator`.
+
+## Deployment
+
+Production runs on Supabase (database, Auth, Edge Functions) and Vercel (the web app). The steps below are how the live site was deployed. Every command that changes the hosted project has a read-only preview: run that first.
+
+### Supabase
+
+1. Sign in and link the repo to the project. Linking asks for the project's database password.
+
+   ```bash
+   npx supabase login
+   ```
+
+   ```bash
+   npx supabase link --project-ref <project-ref>
+   ```
+
+2. **Auth settings.** Preview, then push:
+
+   ```bash
+   npx supabase config diff
+   ```
+
+   ```bash
+   npx supabase config push
+   ```
+
+   The `[remotes.production]` section of `supabase/config.toml` keeps the hosted project's own values and changes only three things:
+   - self-signup is off;
+   - passwords need 12 characters;
+   - the site URL is the web app.
+
+   Without that section, a push would apply local-development settings, such as turning off email confirmation and two-step login. So always read the diff first.
+
+3. **Database.** This applies the migrations only. `seed.sql` and its local test accounts never go to production. Preview with `--dry-run`.
+
+   ```bash
+   npx supabase db push --remote
+   ```
+
+4. **Edge Functions.** This bundles all five with the shared `packages/core` code. `verify_jwt = false` comes from `config.toml`, because the functions authenticate callers themselves.
+
+   ```bash
+   npx supabase functions deploy
+   ```
+
+5. **First admin.** There's no self-signup, so create the account in the Supabase dashboard:
+   - In **Authentication → Users → Add user**, use a password of 12 or more characters and tick **Auto Confirm User**.
+   - In the SQL Editor, promote the account:
+
+   ```sql
+   update public.profiles set role = 'admin'
+   where id = (select id from auth.users where email = 'you@example.com');
+   ```
+
+   Admins then create operator accounts the same way (they stay operators) and assign devices to them in the admin console.
+
+### Vercel
+
+- **Import:** import the GitHub repo with the **Root Directory left at the repository root**, not `apps/web`. `vercel.json` lives at the root, and from `apps/web` the build fails with "No workspaces found".
+- **Build settings:** leave the build, output, and install overrides off. `vercel.json` sets them, along with SPA routing and the security headers.
+  - The headers are a Content-Security-Policy that allows only the site and the Supabase project, HSTS, deny-framing, nosniff, and camera access for this site only.
+  - If the Supabase project changes, update `connect-src` in the CSP.
+- **Environment variables:**
+  - `VITE_SUPABASE_URL` is the project URL.
+  - `VITE_SUPABASE_PUBLISHABLE_KEY` is the **publishable** key. The build refuses to run with a secret key here.
+- **Deployment Protection:** keep the production domain public, because the verifier is for anyone. Preview deployments can stay behind Vercel sign-in.
+
+### Checking a deploy
+
+- **Headers:** `curl -I https://<your-site>/` should show the CSP and the other security headers.
+- **Public verify:** `/verify/<tag>` should work without signing in.
+- **Admin access:** signing in as the admin should open the admin console.
+- **Simulator (optional):** create an operator account, then set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and the four `SIM_*` variables (see "Pointing the simulator elsewhere"). It writes real records to production, so use tags you're happy to keep.
 
 ## Demo script
 
